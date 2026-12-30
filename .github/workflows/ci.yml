@@ -25,6 +25,7 @@ jobs:
             'CODE_OF_CONDUCT.md',
             'SECURITY.md',
             'CHANGELOG.md',
+            'redline.ico',
             'installer/redline.iss',
             'scripts/build-installer.ps1'
           )
@@ -33,20 +34,20 @@ jobs:
           }
           Write-Host "All required repository files present."
 
-      - name: Verify Inno Setup script parses
+      - name: Compile installer script without producing a package
         shell: pwsh
         run: |
-          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
           if (-not $iscc) {
-            $fallback = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
-            if (Test-Path $fallback) { $iscc = $fallback }
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           }
-          if ($iscc) {
-            $content = Get-Content -LiteralPath 'installer/redline.iss' -Raw
-            if ($content -notmatch 'AppName=Redline' -or $content -notmatch 'redline\.exe') {
-              throw 'installer/redline.iss failed basic sanity check'
-            }
-            Write-Host "Inno Setup available ($iscc) and installer/redline.iss verified."
-          } else {
-            Write-Host "Inno Setup not present on runner; skipped ISCC probe."
-          }
+          if (!(Test-Path -LiteralPath $iscc)) { throw 'Inno Setup compiler is missing' }
+
+          # The hygiene job has no Blood build. Supply a disposable payload for ISCC's source check.
+          $stage = Join-Path $env:RUNNER_TEMP 'redline-installer'
+          New-Item -ItemType Directory -Force "$stage/installer" | Out-Null
+          Copy-Item installer/redline.iss "$stage/installer/"
+          Copy-Item LICENSE, README.md, redline.ico $stage
+          New-Item -ItemType File -Force "$stage/redline.exe" | Out-Null
+          & $iscc /Qp /O- "$stage/installer/redline.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC exited with $LASTEXITCODE" }
