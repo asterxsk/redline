@@ -94,7 +94,7 @@ priv fn line_height_text(value: f32) -> str {
 
 @derive(Copy, Eq, Show)
 priv enum SettingId {
-    Theme, FontName, FontSize, LineHeightRatio, Cursor, CursorBlink, CompactMode, ShowBlockDividers, WindowPadding, AltScreenPadding, DimInactivePanes, FocusPaneOnHover, ShowTabIndicators, TabCloseLeft, PreserveTabGroupColor, Enabled, OpenOnStartup, Position, Width, ShowFiles, ShowHiddenFiles, DirsFirst, ShowGitStatus, ShowWorktrees, ShowLaunchConfigs, ShowBookmarks, Visible, ShowCwd, ShowGitBranch, ShowGitDirty, ShowShell, ShowUser, ShowHost, ShowDate, ShowClock, Clock12h, ShowPaneCount, Shell, StartupDir, NewTabPlacement, ScrollbackLines, ScrollLines, CopyOnSelect, MiddleClickPaste, SmartSelection, MouseReporting, Osc52Mode, ShowLinkTooltip, PreserveInputFocusOnBlockSelect, AudibleBell,
+    Theme, MinContrast, FontName, FontSize, LineHeightRatio, Cursor, CursorBlink, CompactMode, ShowBlockDividers, WindowPadding, AltScreenPadding, DimInactivePanes, FocusPaneOnHover, ShowTabIndicators, TabCloseLeft, PreserveTabGroupColor, Enabled, OpenOnStartup, Position, Width, ShowFiles, ShowHiddenFiles, DirsFirst, ShowGitStatus, ShowWorktrees, ShowLaunchConfigs, ShowBookmarks, Visible, ShowCwd, ShowGitBranch, ShowGitDirty, ShowShell, ShowUser, ShowHost, ShowDate, ShowClock, Clock12h, ShowPaneCount, Shell, StartupDir, NewTabPlacement, ScrollbackLines, ScrollLines, CopyOnSelect, MiddleClickPaste, SmartSelection, MouseReporting, Osc52Mode, ShowLinkTooltip, PreserveInputFocusOnBlockSelect, AudibleBell,
     Shortcut, OpenFile, Reload, OpenFolder, Logs, ResetAll
 }
 
@@ -124,6 +124,7 @@ priv fn settings_rows(a: AppState) -> Vec<SettingRow> {
     let searching = !query.is_empty()
     if searching || a.settings_category == .Appearance {
         add_setting(mut rows, query, .Appearance, .Theme, "Theme", "Terminal and interface colors", .Segments { first: "Dark", second: "Light", third: "", selected: if a.config.appearance.theme == .Dark { 0 } else if a.config.appearance.theme == .Light { 1 } else { 3 } })
+        add_setting(mut rows, query, .Appearance, .MinContrast, "Minimum text contrast", "Boost low-contrast terminal text", .Segments { first: "Off", second: "Normal", third: "High", selected: if a.config.appearance.min_contrast == .Off { 0 } else if a.config.appearance.min_contrast == .Normal { 1 } else { 2 } })
         add_setting(mut rows, query, .Appearance, .FontName, "Terminal font", "Cycle through font families", .Button(a.config.appearance.font_name.clone()))
         add_setting(mut rows, query, .Appearance, .FontSize, "Font size", "Terminal text size in points", .Step("${a.config.appearance.font_size.to_u64()} pt"))
         add_setting(mut rows, query, .Appearance, .LineHeightRatio, "Line height", "Spacing between text lines", .Step(line_height_text(a.config.appearance.line_height_ratio)))
@@ -227,6 +228,7 @@ priv fn settings_rows(a: AppState) -> Vec<SettingRow> {
 priv fn change_setting(mut a: AppState, id: SettingId, part: u64) {
     match id {
         .Theme => apply_theme_live(mut a, if part == 0 { .Dark } else { .Light })
+        .MinContrast => a.config.appearance.min_contrast = if part == 0 { .Off } else if part == 1 { .Normal } else { .High }
         .FontName => cycle_settings_font(mut a)
         .FontSize => a.config.appearance.font_size = (a.config.appearance.font_size + if part == 1 { 1.0 } else { -1.0 }).max(6.0).min(72.0)
         .LineHeightRatio => a.config.appearance.line_height_ratio = (a.config.appearance.line_height_ratio + if part == 1 { 0.05 } else { -0.05 }).max(0.8).min(3.0)

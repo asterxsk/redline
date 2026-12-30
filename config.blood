@@ -4,6 +4,17 @@ namespace vein.config
 pub enum ThemeKind { Dark, Light }
 
 @derive(Copy, Eq, Show)
+pub enum MinContrast { Off, Normal, High }
+
+pub fn min_contrast_ratio(mode: MinContrast) -> f32 {
+    match mode {
+        .Off => 1.0
+        .Normal => 4.5
+        .High => 7.0
+    }
+}
+
+@derive(Copy, Eq, Show)
 pub enum CursorKind { Block, Beam, Underline }
 
 @derive(Copy, Eq, Show)
@@ -21,6 +32,7 @@ pub enum NewTabPlacement { End, AfterCurrent }
 @derive(Eq, Show)
 pub struct AppearanceConfig {
     theme: ThemeKind = .Dark,
+    min_contrast: MinContrast = .Off,
     font_name: str = "JetBrainsMono NFM",
     font_size: f32 = 13.0,
     line_height_ratio: f32 = 1.25,
@@ -29,7 +41,7 @@ pub struct AppearanceConfig {
     dim_inactive_panes: bool = true,
     focus_pane_on_hover: bool = true,
     window_padding: f32 = 8.0,
-    alt_screen_padding: f32 = 10.0,
+    alt_screen_padding: f32 = 0.0,
     compact_mode: bool = false,
     show_block_dividers: bool = true,
     show_tab_indicators: bool = true,
@@ -126,6 +138,10 @@ pub fn parse_toml(text: str) -> VeinConfig {
         if t.get_str("theme") is .Some(value) {
             if value == "light" { cfg.appearance.theme = .Light }
         }
+        if t.get_str("min_contrast") is .Some(value) {
+            if value == "normal" { cfg.appearance.min_contrast = .Normal }
+            if value == "high" { cfg.appearance.min_contrast = .High }
+        }
         if t.get_str("font_name") is .Some(value) { cfg.appearance.font_name = value }
         cfg.appearance.font_size = clamp_f32(number(t, "font_size", cfg.appearance.font_size), 6.0, 72.0, 13.0)
         cfg.appearance.line_height_ratio = clamp_f32(number(t, "line_height_ratio", cfg.appearance.line_height_ratio), 0.8, 3.0, 1.25)
@@ -137,7 +153,7 @@ pub fn parse_toml(text: str) -> VeinConfig {
         if t.get_bool("dim_inactive_panes") is .Some(value) { cfg.appearance.dim_inactive_panes = value }
         if t.get_bool("focus_pane_on_hover") is .Some(value) { cfg.appearance.focus_pane_on_hover = value }
         cfg.appearance.window_padding = clamp_f32(number(t, "window_padding", cfg.appearance.window_padding), 0.0, 64.0, 8.0)
-        cfg.appearance.alt_screen_padding = clamp_f32(number(t, "alt_screen_padding", cfg.appearance.alt_screen_padding), 0.0, 64.0, 10.0)
+        cfg.appearance.alt_screen_padding = clamp_f32(number(t, "alt_screen_padding", cfg.appearance.alt_screen_padding), 0.0, 64.0, 0.0)
         if t.get_bool("compact_mode") is .Some(value) { cfg.appearance.compact_mode = value }
         if t.get_bool("show_block_dividers") is .Some(value) { cfg.appearance.show_block_dividers = value }
         if t.get_bool("show_tab_indicators") is .Some(value) { cfg.appearance.show_tab_indicators = value }
@@ -214,6 +230,8 @@ pub fn to_toml(cfg: VeinConfig) -> str {
     out.push("[appearance]\n")
     let theme = match cfg.appearance.theme { .Dark => "dark", .Light => "light" }
     out.push("theme = ${toml.format_toml_string(theme)}\n")
+    let contrast = match cfg.appearance.min_contrast { .Off => "off", .Normal => "normal", .High => "high" }
+    out.push("min_contrast = ${toml.format_toml_string(contrast)}\n")
     out.push("font_name = ${toml.format_toml_string(cfg.appearance.font_name)}\n")
     out.push("font_size = ${cfg.appearance.font_size}\n")
     out.push("line_height_ratio = ${cfg.appearance.line_height_ratio}\n")

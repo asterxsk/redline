@@ -19,7 +19,7 @@ test "defaults and invalid fields" {
 test "custom settings roundtrip with escaped strings" {
     let cfg = VeinConfig {
         appearance: AppearanceConfig {
-            theme: .Light, font_name: "Test \"Font\"\nMono", font_size: 15.5,
+            theme: .Light, min_contrast: .High, font_name: "Test \"Font\"\nMono", font_size: 15.5,
             line_height_ratio: 1.1, cursor: .Underline, cursor_blink: false,
             dim_inactive_panes: false, focus_pane_on_hover: false,
             window_padding: 0.0, alt_screen_padding: 2.5,

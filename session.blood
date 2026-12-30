@@ -64,13 +64,13 @@ pub fn apply_theme(mut s: PaneSession, kind: vein.config.ThemeKind) {
     let ui_kind: ui.terminal.ThemeKind = if kind == .Light { .Light } else { .Dark }
     s.pane.set_custom_theme(vein.theme.terminal_theme(kind), ui_kind)
     s.pane.term.set_palette(vein.theme.palette(kind))
-    s.pane.min_contrast = if kind == .Light { 7.0 } else { 4.5 }
     s.pane.snap_dirty = true
     s.pane.dirty = true
 }
 
 pub fn apply_config(mut s: PaneSession, cfg: vein.config.VeinConfig, font_size: f32) {
     apply_theme(mut s, cfg.appearance.theme)
+    s.pane.min_contrast = vein.config.min_contrast_ratio(cfg.appearance.min_contrast)
     s.pane.copy_on_select = cfg.terminal.copy_on_select
     s.osc52_mode = cfg.terminal.osc52_mode
     s.smart_selection = cfg.terminal.smart_selection
@@ -365,7 +365,8 @@ pub fn poll(mut s: PaneSession, now: u64) needs { pty.PtySys, std.os.Libc } {
     if move old is .Some(h) {
         try {
             if h.has_pending_tx() { let _ = h.flush_tx()? }
-            for _ in 0..8 {
+            for _ in 0..64 {
+                if buf.len() >= 262144 { break }
                 match h.poll_read(mut buf)? {
                     .Ready(_) => {}
                     .Pending => break

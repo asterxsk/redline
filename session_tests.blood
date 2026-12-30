@@ -211,21 +211,38 @@ test "OSC 133 D parses negative exit codes and ignores trailing metadata" {
         assert s.blocks.blocks[2].exit_code == .Some(-128)
         assert s.blocks.blocks[3].exit_code == .None
         assert s.blocks.blocks[4].exit_code == .None
-        assert s.pane.min_contrast == 4.5
+        assert s.pane.min_contrast == 1.0
         close(move s)
     }
 }
 
-test "light theme uses 7.0 min_contrast while dark theme uses 4.5" {
+test "min_contrast defaults off for truecolor cell art and honors Normal and High modes" {
     provide { pty.PtySys, std.os.Libc } {
         let dark = new(1, vein.config.VeinConfig {}, "")
-        assert dark.pane.min_contrast == 4.5
+        assert dark.pane.min_contrast == 1.0
+        let fg = vt.Rgb.new(41u8, 41u8, 41u8)
+        let bg = vt.Rgb.new(31u8, 31u8, 31u8)
+        assert ui.terminal.ensure_min_contrast(fg, bg, dark.pane.min_contrast) == fg
+        let tip_fg = vt.Rgb.new(31u8, 31u8, 31u8)
+        let tip_bg = vt.Rgb.new(24u8, 24u8, 24u8)
+        assert ui.terminal.ensure_min_contrast(tip_fg, tip_bg, dark.pane.min_contrast) == tip_fg
         close(move dark)
+
         let cfg = vein.config.VeinConfig {}
         cfg.appearance.theme = .Light
-        let light = new(1, cfg, "")
-        assert light.pane.min_contrast == 7.0
+        let light = new(1, cfg.clone(), "")
+        assert light.pane.min_contrast == 1.0
         close(move light)
+
+        cfg.appearance.min_contrast = .Normal
+        let normal = new(1, cfg.clone(), "")
+        assert normal.pane.min_contrast == 4.5
+        close(move normal)
+
+        cfg.appearance.min_contrast = .High
+        let high = new(1, cfg, "")
+        assert high.pane.min_contrast == 7.0
+        close(move high)
     }
 }
 
@@ -389,8 +406,9 @@ test "session applies live theme cursor and selection settings" {
         s.pane.dirty = false
         s.pane.snap_dirty = false
         apply_theme(mut s, .Light)
-        assert s.pane.min_contrast == 7.0 && s.pane.dirty && s.pane.snap_dirty
+        assert s.pane.min_contrast == 1.0 && s.pane.dirty && s.pane.snap_dirty
         cfg.appearance.theme = .Dark
+        cfg.appearance.min_contrast = .Normal
         cfg.appearance.cursor = .Beam
         cfg.appearance.cursor_blink = false
         cfg.terminal.copy_on_select = !s.pane.copy_on_select
