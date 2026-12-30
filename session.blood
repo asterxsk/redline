@@ -1,4 +1,4 @@
-namespace warped.session
+namespace vein.session
 
 @derive(Eq)
 pub struct HoveredLink {
@@ -9,15 +9,21 @@ pub struct HoveredLink {
     pub resolved_target: str,
 }
 
+pub struct ClearedBlock {
+    text: str, exit_code: Option<i32>, timestamp: str
+}
+
 pub struct PaneSession {
+    pending_command: Option<ClearedBlock> = .None,
+    cleared_block: Option<ClearedBlock> = .None, awaiting_clear_exit: bool = false,
     pane_id: u64,
     pane: ui.terminal.PaneState,
-    blocks: warped.blocks.BlockTracker,
-    find: warped.find.FindState,
-    rect_sel: Option<warped.selection.RectSelection> = .None,
+    blocks: vein.blocks.BlockTracker,
+    find: vein.find.FindState,
+    rect_sel: Option<vein.selection.RectSelection> = .None,
     pty_handle: Option<ui.terminal.LocalSession> = .None,
     title: str = "", cwd: str = "", exited: bool = false, is_powershell: bool = false,
-    osc52_mode: warped.config.Osc52Mode, smart_selection: bool, mouse_reporting: bool,
+    osc52_mode: vein.config.Osc52Mode, smart_selection: bool, mouse_reporting: bool,
     last_evicted_rows: u64 = 0,
     clipboard: Option<str> = .None, link: Option<str> = .None,
     custom_hover: Option<HoveredLink> = .None,
@@ -28,17 +34,18 @@ pub struct PaneSession {
     smart_pressed: bool = false, dragging_rect: bool = false, width: f32 = 0.0, height: f32 = 0.0,
 }
 
-pub fn metrics(mut s: PaneSession, cfg: warped.config.AppearanceConfig, size: f32) {
+pub fn metrics(mut s: PaneSession, cfg: vein.config.AppearanceConfig, size: f32) {
     let pad = if s.pane.term.is_alt_screen() { cfg.alt_screen_padding } else { cfg.window_padding }
     s.pane.set_metrics(ui.terminal.CellMetrics { cell_w: size * s.cell_w_ratio, cell_h: size * cfg.line_height_ratio,
         ascent: size * s.ascent_ratio, descent: size * s.descent_ratio, pad_x: pad, pad_y: pad }, size)
 }
 
-pub fn new(id: u64, cfg: warped.config.WarpedConfig, cwd: str) -> PaneSession {
+pub fn new(id: u64, cfg: vein.config.VeinConfig, cwd: str) -> PaneSession {
     let kind: ui.terminal.ThemeKind = if cfg.appearance.theme == .Light { .Light } else { .Dark }
     let pane = ui.terminal.PaneState.with_scrollback(24, 80, kind, cfg.terminal.scrollback_lines, .current())
-    pane.set_custom_theme(warped.theme.terminal_theme(cfg.appearance.theme), kind)
-    pane.term.set_palette(warped.theme.palette(cfg.appearance.theme))
+    pane.bg_alpha = 0.0
+    pane.set_custom_theme(vein.theme.terminal_theme(cfg.appearance.theme), kind)
+    pane.term.set_palette(vein.theme.palette(cfg.appearance.theme))
     pane.min_contrast = if cfg.appearance.theme == .Light { 7.0 } else { 4.5 }
     pane.copy_on_select = cfg.terminal.copy_on_select
     let blink = cfg.appearance.cursor_blink
@@ -48,8 +55,8 @@ pub fn new(id: u64, cfg: warped.config.WarpedConfig, cwd: str) -> PaneSession {
         .Underline => if blink { "\x1b[3 q" } else { "\x1b[4 q" },
         .Beam => if blink { "\x1b[5 q" } else { "\x1b[6 q" },
     })
-    let s = PaneSession { pane_id: id, pane: move pane, blocks: warped.blocks.BlockTracker.new(),
-        find: warped.find.FindState.new(), cwd: cwd.clone(), osc52_mode: cfg.terminal.osc52_mode,
+    let s = PaneSession { pane_id: id, pane: move pane, blocks: vein.blocks.BlockTracker.new(),
+        find: vein.find.FindState.new(), cwd: cwd.clone(), osc52_mode: cfg.terminal.osc52_mode,
         smart_selection: cfg.terminal.smart_selection, mouse_reporting: cfg.terminal.mouse_reporting,
         captured: std.bytes.Bytes.new() }
     metrics(mut s, cfg.appearance, cfg.appearance.font_size)
@@ -136,16 +143,16 @@ pub fn cursor_row(s: PaneSession) -> u64 { s.pane.term.scrollback_len() + s.pane
 
 priv fn recompute_find(mut s: PaneSession, shift_rows: u64) {
     if !s.find.open || s.find.query.is_empty() { return }
-    let active = warped.find.active_match(s.find)
-    if s.pane.term.viewport_offset() == 0 { warped.find.search_terminal(mut s.find, s.pane.term) }
+    let active = vein.find.active_match(s.find)
+    if s.pane.term.viewport_offset() == 0 { vein.find.search_terminal(mut s.find, s.pane.term) }
     else {
         let live = s.pane.term.clone()
         live.scroll(.Bottom)
-        warped.find.search_terminal(mut s.find, live)
+        vein.find.search_terminal(mut s.find, live)
     }
     if active is .Some(hit) {
         if hit.abs_row >= shift_rows {
-            let expected = warped.find.FindMatch { abs_row: hit.abs_row - shift_rows, start_col: hit.start_col, end_col: hit.end_col }
+            let expected = vein.find.FindMatch { abs_row: hit.abs_row - shift_rows, start_col: hit.start_col, end_col: hit.end_col }
             for i in 0..s.find.matches.len() {
                 if s.find.matches[i] == expected { s.find.active_index = i; break }
             }
@@ -157,8 +164,8 @@ priv fn evictions(mut s: PaneSession) {
     let now = s.pane.term.primary.evicted_rows
     if now > s.last_evicted_rows {
         let n = now - s.last_evicted_rows
-        warped.blocks.on_scrollback_evicted(mut s.blocks, n)
-        warped.find.on_scrollback_evicted(mut s.find, n)
+        vein.blocks.on_scrollback_evicted(mut s.blocks, n)
+        vein.find.on_scrollback_evicted(mut s.find, n)
         if s.rect_sel is .Some(r) {
             if r.anchor_row < n || r.head_row < n { s.rect_sel = .None }
             else {
@@ -175,6 +182,27 @@ priv fn evictions(mut s: PaneSession) {
     s.last_evicted_rows = now
 }
 
+priv fn preserve_command(mut s: PaneSession) {
+    if s.blocks.blocks.is_empty() || s.blocks.at_prompt { return }
+    let b = s.blocks.blocks[s.blocks.blocks.len()-1].clone()
+    if b.end_row is .Some(_) || b.output_start_row is .None { return }
+    b.end_row = .Some(b.command_row.unwrap_or(cursor_row(s)))
+    let text = ""
+    let lines = vein.blocks.extract_terminal_text(s.pane.term,b,false).split("\n")
+    for j in 0..lines.len() {
+        let line = lines[j].clone()
+        if s.is_powershell && b.prompt_row+j == cursor_row(s) && s.pane.term.cursor().col > 0 {
+            line = line[0..vein.selection.byte_at(line,s.pane.term.cursor().col)].clone()
+        }
+        if line.trim().is_empty() { continue }
+        if !text.is_empty() { text.push("\n") }
+        text.push(line.trim())
+    }
+    if !text.is_empty() {
+        s.pending_command = .Some(ClearedBlock { text, exit_code: .None, timestamp: b.timestamp.clone() })
+    }
+}
+
 // Split only at shell marks so each block records the cursor before later bytes move it.
 pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os.Libc } {
     let actions = Vec.new<ui.terminal.PaneAction>()
@@ -185,11 +213,23 @@ pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os
         if (s.clear_esc == 3 || s.clear_esc == 4) && b == 74 {
             let full = s.clear_esc == 4
             s.clear_esc = 0
+            if !full {
+                s.pane.feed_deferred(data[start..i], now, mut actions)
+                start = i
+                evictions(mut s)
+                if !s.pane.term.is_alt_screen() {
+                    preserve_command(mut s)
+                    if s.pending_command is .Some(cb) {
+                        s.cleared_block = .Some(cb.clone())
+                        s.awaiting_clear_exit = true
+                    }
+                }
+            }
             s.pane.feed_deferred(data[start..i+1], now, mut actions)
             start = i+1
             evictions(mut s)
             if !s.pane.term.is_alt_screen() {
-                warped.blocks.on_screen_clear(mut s.blocks, if full { 0 } else { s.pane.term.scrollback_len() })
+                vein.blocks.on_screen_clear(mut s.blocks, if full { 0 } else { s.pane.term.scrollback_len() })
             }
         } else if s.clear_esc == 1 && b == 91 { s.clear_esc = 2 }
         else if s.clear_esc == 2 && b == 50 { s.clear_esc = 3 }
@@ -201,16 +241,34 @@ pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os
             evictions(mut s)
             let row = cursor_row(s)
             let code = s.marker % 256
-            if code == 65 { warped.blocks.on_prompt_start(mut s.blocks, row) }
-            if code == 66 { warped.blocks.on_input_start(mut s.blocks, row) }
+            if code == 65 { s.pending_command = .None; s.awaiting_clear_exit = false; vein.blocks.on_prompt_start(mut s.blocks, row) }
+            if code == 66 { vein.blocks.on_input_start(mut s.blocks, row) }
             if code == 67 {
                 // PSReadLine emits C before AcceptLine advances to the output row.
                 let first = if s.is_powershell && s.pane.term.cursor().col > 0 { row+1 } else { row }
-                warped.blocks.on_command_exec(mut s.blocks, first)
+                vein.blocks.on_command_exec(mut s.blocks, first)
+                if !s.pane.term.is_alt_screen() { preserve_command(mut s) }
             }
             if code == 68 {
                 let exit_val = if s.status_neg { -s.status } else { s.status }
-                warped.blocks.on_command_finished(mut s.blocks, if row > 0 && s.pane.term.cursor().col == 0 { row-1 } else { row },
+                // ConPTY can repaint a clear as home, erase each line, then home again.
+                if !s.awaiting_clear_exit && !s.pane.term.is_alt_screen() && s.pane.term.cursor().row == 0 && s.pane.term.cursor().col == 0 && s.pane.term.row_text(0).trim().is_empty() {
+                    if s.pending_command is .Some(cb) {
+                        s.cleared_block = .Some(cb.clone())
+                        s.awaiting_clear_exit = true
+                        vein.blocks.on_screen_clear(mut s.blocks,s.pane.term.scrollback_len())
+                    }
+                }
+                s.pending_command = .None
+                if s.awaiting_clear_exit {
+                    if s.cleared_block is .Some(cb) {
+                        let saved = cb.clone()
+                        if s.has_status { saved.exit_code = .Some(exit_val) }
+                        s.cleared_block = .Some(saved)
+                    }
+                    s.awaiting_clear_exit = false
+                }
+                vein.blocks.on_command_finished(mut s.blocks, if row > 0 && s.pane.term.cursor().col == 0 { row-1 } else { row },
                     if s.has_status { .Some(exit_val) } else { .None })
             }
             s.marker = 0
@@ -238,6 +296,7 @@ pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os
     }
     if start < data.len() { s.pane.feed_deferred(data[start..data.len()], now, mut actions) }
     if !data.is_empty() { s.custom_hover = .None }
+    s.pane.bg_alpha = if s.pane.term.is_alt_screen() { 1.0 } else { 0.0 }
     s.pane.flush_snapshot()
     evictions(mut s)
     recompute_find(mut s, 0)
@@ -257,9 +316,12 @@ pub fn resize(mut s: PaneSession, w: f32, h: f32, now: u64) needs { pty.PtySys, 
 }
 
 pub fn clear_blocks(mut s: PaneSession, now: u64) needs { pty.PtySys, std.os.Libc } {
+    s.pending_command = .None
+    s.cleared_block = .None
+    s.awaiting_clear_exit = false
     let idle = s.blocks.blocks.is_empty()
         || s.blocks.at_prompt
-        || warped.blocks.has_trailing_prompt(s.blocks)
+        || vein.blocks.has_trailing_prompt(s.blocks)
         || s.blocks.blocks[s.blocks.blocks.len() - 1].end_row is .Some(_)
     let send_redraw = !s.pane.term.is_alt_screen() && idle
     s.pane.clear_scrollback()
@@ -269,7 +331,7 @@ pub fn clear_blocks(mut s: PaneSession, now: u64) needs { pty.PtySys, std.os.Lib
     s.pane.term.clear_selection()
     s.marker = 0
     s.clear_esc = 0
-    warped.blocks.clear(mut s.blocks)
+    vein.blocks.clear(mut s.blocks)
     feed(mut s, "\x1b[2J\x1b[H", now)
     if send_redraw { write_bytes(mut s, "\x0c") }
 }

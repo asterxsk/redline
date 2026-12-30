@@ -1,10 +1,36 @@
-namespace warped.app
+namespace vein.app
+
+priv const SIDEBAR_LIST_Y: f32 = 65.0
+priv const SIDEBAR_ROW_H: f32 = 24.8
+priv const SIDEBAR_BOTTOM_PAD: f32 = 12.0
+priv const CHIP_H: f32 = 21.0
+priv const CHIP_BOTTOM: f32 = 27.0
+priv const TAB_FONT_SIZE: f32 = 12.0
+
+@derive(Copy, Eq)
+pub enum WindowAction { None, Minimize, ToggleMaximize, Close }
+
+pub struct IconAtlas {
+    main: Vec<ui.ImageId> = [],
+    sub: Vec<ui.ImageId> = [],
+    indicator: Vec<ui.ImageId> = [],
+}
 
 pub struct AppState {
-    config: warped.config.WarpedConfig,
-    persisted_config: warped.config.WarpedConfig,
-    theme: warped.theme.WarpTheme,
-    layout: warped.layout.WorkspaceLayout, sessions: Vec<warped.session.PaneSession>,
+    ui_face: u8 = ui.FACE_MEDIUM, ui_semibold_face: u8 = ui.FACE_MEDIUM,
+    symbol_face: u8 = ui.FACE_MEDIUM, icons: IconAtlas = IconAtlas {},
+    window_action: WindowAction = .None, window_maximized: bool = false,
+    sidebar_open: bool, tree: vein.sidebar.FileTree,
+    tree_click: Option<u64> = .None, tree_parent: bool = false, tree_refresh: bool = false,
+    toast: str = "", toast_until: u64 = 0,
+    clock_text: str, git_info: Option<vein.git.GitInfo> = .None,
+    git_refresh: bool = false, git_due: u64 = 0,
+    cwd_width: f32 = 0.0, git_width: f32 = 0.0, clock_width: f32 = 0.0,
+    title_widths: Vec<f32> = [],
+    config: vein.config.VeinConfig,
+    persisted_config: vein.config.VeinConfig,
+    theme: vein.theme.VeinTheme,
+    layout: vein.layout.WorkspaceLayout, sessions: Vec<vein.session.PaneSession>,
     mono_face: u8 = ui.FACE_MONO, bold_face: u8 = ui.FACE_MONO,
     italic_face: u8 = ui.FACE_MONO, bold_italic_face: u8 = ui.FACE_MONO,
     cell_w_ratio: f32 = 0.60, ascent_ratio: f32 = 1.02, descent_ratio: f32 = 0.30,
@@ -14,8 +40,8 @@ pub struct AppState {
     live: bool, width: f32, height: f32, x: f32 = 0.0, y: f32 = 0.0,
     tracker: ui.terminal.InputTracker, paste_requested: bool = false,
     dirty: bool = true, captured_pane: Option<u64> = .None,
-    dragging_split: Option<warped.layout.SplitDivider> = .None,
-    hovered_divider: Option<warped.layout.SplitDivider> = .None,
+    dragging_split: Option<vein.layout.SplitDivider> = .None,
+    hovered_divider: Option<vein.layout.SplitDivider> = .None,
     current_cursor: ui.PointerCursor = .Default,
     window_title_cache: str = "Vein",
     find_last_click_ns: u64 = 0,
@@ -58,46 +84,46 @@ priv fn index(a: AppState,id: u64) -> u64 {
 }
 
 priv fn add(mut a: AppState,cwd: str) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
-    let s = warped.session.new(active(a),a.config,cwd)
+    let s = vein.session.new(active(a),a.config,cwd)
     if a.live {
-        try { warped.session.launch(mut s,a.config.terminal.shell)? }
+        try { vein.session.launch(mut s,a.config.terminal.shell)? }
         catch { std.sys.IoError { .. } => {
-            warped.session.feed(mut s,"Vein could not start the shell. Check shell and working directory.",0)
+            vein.session.feed(mut s,"Vein could not start the shell. Check shell and working directory.",0)
             s.exited = true
         } }
     }
     a.sessions.push_linear(move s)
 }
 
-pub fn new(cfg: warped.config.WarpedConfig, cli: warped.config.CliArgs, live: bool, now: u64) -> AppState needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+pub fn new(cfg: vein.config.VeinConfig, cli: vein.config.CliArgs, live: bool, now: u64) -> AppState needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     let config = cfg.clone()
     config.appearance.theme = cli.theme.unwrap_or(cfg.appearance.theme)
-    let theme = warped.theme.WarpTheme.for_kind(config.appearance.theme)
-    let a = AppState { config: move config, persisted_config: cfg.clone(), theme,
-        layout: warped.layout.WorkspaceLayout.new(), sessions: Vec.new_linear<warped.session.PaneSession>(),
+    let theme = vein.theme.VeinTheme.for_kind(config.appearance.theme)
+    let a = AppState { clock_text: vein.git.format_hhmm(0,0), sidebar_open: cli.sidebar, tree: vein.sidebar.FileTree.empty(), config: move config, persisted_config: cfg.clone(), theme,
+        layout: vein.layout.WorkspaceLayout.new(), sessions: Vec.new_linear<vein.session.PaneSession>(),
         font_size: cfg.appearance.font_size, default_font_size: cfg.appearance.font_size,
         focus_pane_on_hover: cfg.appearance.focus_pane_on_hover,
         dim_inactive_panes: cfg.appearance.dim_inactive_panes, startup_bench: cli.startup_bench,
         startup_ns: now, live, width: cfg.window.width, height: cfg.window.height, tracker: ui.terminal.InputTracker.new() }
     if cli.shell is .Some(path) { a.config.terminal.shell = .Some(path.clone()) }
-    let _ = warped.layout.new_tab(mut a.layout)
+    let _ = vein.layout.new_tab(mut a.layout)
     add(mut a,cli.cwd.clone().unwrap_or(""))
     a
 }
 
 priv fn remove(mut a: AppState, ids: Vec<u64>) needs { pty.PtySys, std.os.Libc } {
-    let old = std.mem.replace(mut a.sessions,Vec.new_linear<warped.session.PaneSession>())
+    let old = std.mem.replace(mut a.sessions,Vec.new_linear<vein.session.PaneSession>())
     Vec.drain_with(move old) { move s =>
-        if ids.contains(s.pane_id) { warped.session.close(move s) }
+        if ids.contains(s.pane_id) { vein.session.close(move s) }
         else { a.sessions.push_linear(move s) }
     }
 }
 
 pub fn close(move a: AppState) needs { pty.PtySys, std.os.Libc } {
-    Vec.drain_with(move a.sessions) { move s => warped.session.close(move s) }
+    Vec.drain_with(move a.sessions) { move s => vein.session.close(move s) }
 }
 
-priv fn scroll(mut s: warped.session.PaneSession,target: vt.ScrollTarget) {
+priv fn scroll(mut s: vein.session.PaneSession,target: vt.ScrollTarget) {
     s.custom_hover = .None
     s.pane.term.scroll(target)
     s.pane.snap_dirty = true
@@ -105,22 +131,22 @@ priv fn scroll(mut s: warped.session.PaneSession,target: vt.ScrollTarget) {
     s.pane.dirty = true
 }
 
-priv fn offset(mut s: warped.session.PaneSession, target: Option<u64>) {
+priv fn offset(mut s: vein.session.PaneSession, target: Option<u64>) {
     if target is .Some(n) {
         scroll(mut s,.Bottom)
         scroll(mut s,.Delta(n.to_i64()))
     }
 }
 
-priv fn find(mut s: warped.session.PaneSession, step: i64) {
+priv fn find(mut s: vein.session.PaneSession, step: i64) {
     let alt = s.pane.term.is_alt_screen()
     if step == 0 {
         if !alt { scroll(mut s,.Bottom) }
-        warped.find.search_terminal(mut s.find,s.pane.term)
-    } else if step > 0 { warped.find.next(mut s.find) } else { warped.find.prev(mut s.find) }
+        vein.find.search_terminal(mut s.find,s.pane.term)
+    } else if step > 0 { vein.find.next(mut s.find) } else { vein.find.prev(mut s.find) }
     let rows = s.pane.term.rows()
     let total = if alt { rows } else { s.pane.term.scrollback_len()+rows }
-    let target = warped.find.scroll_offset_for_active(s.find,total,rows)
+    let target = vein.find.scroll_offset_for_active(s.find,total,rows)
     if !alt { offset(mut s,target) }
 }
 
@@ -136,20 +162,20 @@ priv fn trim_trailing_blank_lines(text: str) -> str {
     out
 }
 
-priv fn extract_block(s: warped.session.PaneSession, b: warped.blocks.Block, output: bool) -> str {
+priv fn extract_block(s: vein.session.PaneSession, b: vein.blocks.Block, output: bool) -> str {
     let block = b.clone()
     if !s.blocks.marked_osc133 {
         if block.end_row is .None {
-            let cur = warped.session.cursor_row(s)
+            let cur = vein.session.cursor_row(s)
             let start = if output { block.output_start_row.unwrap_or(block.prompt_row) } else { block.prompt_row }
             block.end_row = .Some(if cur > start { cur - 1 } else { cur })
         }
-        return trim_trailing_blank_lines(warped.blocks.extract_terminal_text(s.pane.term, block, output))
+        return trim_trailing_blank_lines(vein.blocks.extract_terminal_text(s.pane.term, block, output))
     }
-    warped.blocks.extract_terminal_text(s.pane.term, block, output)
+    vein.blocks.extract_terminal_text(s.pane.term, block, output)
 }
 
-priv fn copy_text(s: warped.session.PaneSession, output: bool) -> str {
+priv fn copy_text(s: vein.session.PaneSession, output: bool) -> str {
     if !output {
         if s.rect_sel is .Some(r) {
             let term = s.pane.term.clone()
@@ -165,7 +191,7 @@ priv fn copy_text(s: warped.session.PaneSession, output: bool) -> str {
         }
         if s.pane.selection is .Some(_) { return s.pane.term.selected_text() }
     }
-    if warped.blocks.selected_block(s.blocks) is .Some(b) {
+    if vein.blocks.selected_block(s.blocks) is .Some(b) {
         if !output || b.output_start_row is .Some(_) {
             return extract_block(s,b,output)
         }
@@ -181,7 +207,7 @@ priv fn copy_text(s: warped.session.PaneSession, output: bool) -> str {
     ""
 }
 
-priv fn pane_action(mut s: warped.session.PaneSession, action: warped.keybinds.WarpAction, now: u64) needs { pty.PtySys, std.os.Libc } {
+priv fn pane_action(mut s: vein.session.PaneSession, action: vein.keybinds.VeinAction, now: u64) needs { pty.PtySys, std.os.Libc } {
     let rows = s.pane.term.rows()
     let alt = s.pane.term.is_alt_screen()
     let total = if alt { rows } else { rows+s.pane.term.scrollback_len() }
@@ -190,15 +216,15 @@ priv fn pane_action(mut s: warped.session.PaneSession, action: warped.keybinds.W
             s.find.open = true
             let prefill = if s.pane.selection is .Some(_) { s.pane.term.selected_text() } else { "" }
             if !prefill.is_empty() && !prefill.contains("\n") && !prefill.contains("\r") && prefill.len() <= 256 {
-                warped.find.set_query(mut s.find, prefill)
-                warped.find.select_all(mut s.find)
+                vein.find.set_query(mut s.find, prefill)
+                vein.find.select_all(mut s.find)
             } else if !s.find.query.is_empty() {
-                warped.find.select_all(mut s.find)
+                vein.find.select_all(mut s.find)
             } else {
-                warped.find.clear_selection(mut s.find)
+                vein.find.clear_selection(mut s.find)
                 s.find.cursor = 0
             }
-            s.find.block_range = if !alt && warped.blocks.selected_block(s.blocks) is .Some(b) {
+            s.find.block_range = if !alt && vein.blocks.selected_block(s.blocks) is .Some(b) {
                 .Some((b.prompt_row,b.end_row.unwrap_or(total-1)))
             } else { .None }
             find(mut s,0)
@@ -206,37 +232,37 @@ priv fn pane_action(mut s: warped.session.PaneSession, action: warped.keybinds.W
         .CloseOverlay => {
             if s.find.open { s.find.open = false }
             else {
-                warped.blocks.clear_selection(mut s.blocks)
+                vein.blocks.clear_selection(mut s.blocks)
                 s.rect_sel = .None
                 s.pane.term.clear_selection()
                 s.pane.selection = .None
-                warped.session.input(mut s,.CloseOverlay,now)
+                vein.session.input(mut s,.CloseOverlay,now)
             }
         }
         .Copy | .CopyBlockOutput => {
             let text = copy_text(s,action == .CopyBlockOutput)
             if !text.is_empty() { s.clipboard = .Some(move text) }
         }
-        .ClearBlocks => warped.session.clear_blocks(mut s,now)
+        .ClearBlocks => vein.session.clear_blocks(mut s,now)
         .ScrollPageUp => scroll(mut s,.PageUp)
         .ScrollPageDown => scroll(mut s,.PageDown)
         .ScrollToTop => scroll(mut s,.Top)
         .ScrollToBottom => scroll(mut s,.Bottom)
         .ScrollBlockTop | .SelectBlockAbove => {
-            if action == .SelectBlockAbove { let _ = warped.blocks.select_above(mut s.blocks) }
-            let dest = warped.blocks.scroll_target_for_selected_top(s.blocks,total,rows)
+            if action == .SelectBlockAbove { let _ = vein.blocks.select_above(mut s.blocks) }
+            let dest = vein.blocks.scroll_target_for_selected_top(s.blocks,total,rows)
             offset(mut s,dest)
         }
         .ScrollBlockBottom | .SelectBlockBelow => {
-            if action == .SelectBlockBelow { let _ = warped.blocks.select_below(mut s.blocks) }
-            let dest = warped.blocks.scroll_target_for_selected_bottom(s.blocks,total,rows)
+            if action == .SelectBlockBelow { let _ = vein.blocks.select_below(mut s.blocks) }
+            let dest = vein.blocks.scroll_target_for_selected_bottom(s.blocks,total,rows)
             offset(mut s,dest)
         }
         _ => {}
     }
 }
 
-pub fn dispatch(mut a: AppState, action: warped.keybinds.WarpAction, now: u64) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+pub fn dispatch(mut a: AppState, action: vein.keybinds.VeinAction, now: u64) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     let i = index(a,active(a))
     if i >= a.sessions.len() { return }
     a.dirty = true
@@ -244,29 +270,32 @@ pub fn dispatch(mut a: AppState, action: warped.keybinds.WarpAction, now: u64) n
         .NewTab | .SplitRight | .SplitDown => {
             clear_custom_hover(mut a)
             let cwd = a.sessions[i].cwd.clone()
-            if action == .NewTab { let _ = warped.layout.new_tab(mut a.layout) }
-            else { let _ = warped.layout.split_active(mut a.layout,if action == .SplitRight { .Horizontal } else { .Vertical }) }
+            if action == .NewTab { let _ = vein.layout.new_tab(mut a.layout) }
+            else { let _ = vein.layout.split_active(mut a.layout,if action == .SplitRight { .Horizontal } else { .Vertical }) }
             add(mut a,cwd)
         }
         .CloseActivePane => {
             clear_custom_hover(mut a)
-            let result = warped.layout.close_active_pane(mut a.layout)
+            let result = vein.layout.close_active_pane(mut a.layout)
             remove(mut a,result.removed)
         }
-        .SelectTab(n) => { clear_custom_hover(mut a); warped.layout.select_tab(mut a.layout,n) }
-        .SelectLastTab => { clear_custom_hover(mut a); warped.layout.select_last_tab(mut a.layout) }
-        .NextTab => { clear_custom_hover(mut a); warped.layout.cycle_tab(mut a.layout,1) }
-        .PrevTab => { clear_custom_hover(mut a); warped.layout.cycle_tab(mut a.layout,-1) }
-        .NextPane => { clear_custom_hover(mut a); warped.layout.cycle_pane(mut a.layout,1) }
-        .PrevPane => { clear_custom_hover(mut a); warped.layout.cycle_pane(mut a.layout,-1) }
-        .MoveTabLeft => warped.layout.move_tab_left(mut a.layout)
-        .MoveTabRight => warped.layout.move_tab_right(mut a.layout)
-        .ToggleMaximizePane => { clear_custom_hover(mut a); warped.layout.toggle_maximize_pane(mut a.layout) }
-        .ToggleSyncInputs => { let _ = warped.layout.toggle_sync_inputs(mut a.layout) }
-        .FocusPaneLeft => { clear_custom_hover(mut a); warped.layout.navigate_pane(mut a.layout,.Left) }
-        .FocusPaneRight => { clear_custom_hover(mut a); warped.layout.navigate_pane(mut a.layout,.Right) }
-        .FocusPaneUp => { clear_custom_hover(mut a); warped.layout.navigate_pane(mut a.layout,.Up) }
-        .FocusPaneDown => { clear_custom_hover(mut a); warped.layout.navigate_pane(mut a.layout,.Down) }
+        .SelectTab(n) => { clear_custom_hover(mut a); vein.layout.select_tab(mut a.layout,n) }
+        .SelectLastTab => { clear_custom_hover(mut a); vein.layout.select_last_tab(mut a.layout) }
+        .NextTab => { clear_custom_hover(mut a); vein.layout.cycle_tab(mut a.layout,1) }
+        .PrevTab => { clear_custom_hover(mut a); vein.layout.cycle_tab(mut a.layout,-1) }
+        .NextPane => { clear_custom_hover(mut a); vein.layout.cycle_pane(mut a.layout,1) }
+        .PrevPane => { clear_custom_hover(mut a); vein.layout.cycle_pane(mut a.layout,-1) }
+        .MoveTabLeft => vein.layout.move_tab_left(mut a.layout)
+        .MoveTabRight => vein.layout.move_tab_right(mut a.layout)
+        .ToggleMaximizePane => { clear_custom_hover(mut a); vein.layout.toggle_maximize_pane(mut a.layout) }
+        .ToggleSidebar => { a.sidebar_open = !a.sidebar_open; clear_custom_hover(mut a) }
+        .ToggleSyncInputs => { let _ = vein.layout.toggle_sync_inputs(mut a.layout)
+            a.toast = if a.layout.tabs[a.layout.active_tab].sync_inputs { "Synchronized inputs enabled in this tab. Press Ctrl+Alt+I to undo." } else { "Synchronized inputs disabled." }
+            a.toast_until = now+3500000000u64 }
+        .FocusPaneLeft => { clear_custom_hover(mut a); vein.layout.navigate_pane(mut a.layout,.Left) }
+        .FocusPaneRight => { clear_custom_hover(mut a); vein.layout.navigate_pane(mut a.layout,.Right) }
+        .FocusPaneUp => { clear_custom_hover(mut a); vein.layout.navigate_pane(mut a.layout,.Up) }
+        .FocusPaneDown => { clear_custom_hover(mut a); vein.layout.navigate_pane(mut a.layout,.Down) }
         .ZoomIn => {
             if a.font_size < 72.0 {
                 let next = a.font_size + 1.0
@@ -285,6 +314,11 @@ pub fn dispatch(mut a: AppState, action: warped.keybinds.WarpAction, now: u64) n
         .Paste => a.paste_requested = true
         _ => pane_action(mut a.sessions[i],action,now)
     }
+    if action == .ZoomIn || action == .ZoomOut || action == .ZoomReset {
+        let size = a.font_size.to_u64()
+        a.toast = "Font size: ${size}pt"
+        a.toast_until = now+1600000000u64
+    }
 }
 
 pub fn paste(mut a: AppState,text: str) needs { pty.PtySys, std.os.Libc } {
@@ -295,17 +329,17 @@ pub fn paste(mut a: AppState,text: str) needs { pty.PtySys, std.os.Libc } {
         find(mut a.sessions[current],0)
         return
     }
-    for id in warped.layout.input_target_panes(a.layout) {
+    for id in vein.layout.input_target_panes(a.layout) {
         let i = index(a,id)
-        warped.session.write_paste(mut a.sessions[i],text)
+        vein.session.write_paste(mut a.sessions[i],text)
     }
 }
 
-priv fn insert_query(mut state: warped.find.FindState, text: str) {
-    warped.find.insert_at_cursor(mut state, text)
+priv fn insert_query(mut state: vein.find.FindState, text: str) {
+    vein.find.insert_at_cursor(mut state, text)
 }
 
-priv fn find_key(mut s: warped.session.PaneSession, ev: ui.engine.HostEvent, ime: str) {
+priv fn find_key(mut s: vein.session.PaneSession, ev: ui.engine.HostEvent, ime: str) {
     let mods = ui.terminal.mods_from_host(ev.mods)
     if ev.kind == ui.engine.EV_TEXT && ev.b >= 32 && !mods.ctrl && !mods.alt {
         insert_query(mut s.find, std.text.from_scalar(ev.b.to_u32()))
@@ -314,32 +348,32 @@ priv fn find_key(mut s: warped.session.PaneSession, ev: ui.engine.HostEvent, ime
         let key = ui.terminal.key_from_host(ev.a, mods)
         if key == .Some(.Escape) { s.find.open = false; return }
         if key == .Some(.Left) {
-            if mods.ctrl { warped.find.move_word_left(mut s.find, mods.shift) }
-            else { warped.find.move_left(mut s.find, mods.shift) }
+            if mods.ctrl { vein.find.move_word_left(mut s.find, mods.shift) }
+            else { vein.find.move_left(mut s.find, mods.shift) }
             return
         }
         if key == .Some(.Right) {
-            if mods.ctrl { warped.find.move_word_right(mut s.find, mods.shift) }
-            else { warped.find.move_right(mut s.find, mods.shift) }
+            if mods.ctrl { vein.find.move_word_right(mut s.find, mods.shift) }
+            else { vein.find.move_right(mut s.find, mods.shift) }
             return
         }
-        if key == .Some(.Home) { warped.find.move_home(mut s.find, mods.shift); return }
-        if key == .Some(.End) { warped.find.move_end(mut s.find, mods.shift); return }
+        if key == .Some(.Home) { vein.find.move_home(mut s.find, mods.shift); return }
+        if key == .Some(.End) { vein.find.move_end(mut s.find, mods.shift); return }
         if mods.ctrl && !mods.alt && !mods.shift && (ev.a == 'a' || ev.a == 'A') {
-            warped.find.select_all(mut s.find)
+            vein.find.select_all(mut s.find)
             return
         }
         if mods.ctrl && !mods.alt && (ev.a == 'c' || ev.a == 'C') {
-            let text = warped.find.copy_text(s.find)
+            let text = vein.find.copy_text(s.find)
             if !text.is_empty() { s.clipboard = .Some(move text) }
             return
         }
         if mods.ctrl && !mods.alt && !mods.shift && (ev.a == 'z' || ev.a == 'Z') {
-            if warped.find.undo(mut s.find) { find(mut s, 0) }
+            if vein.find.undo(mut s.find) { find(mut s, 0) }
             return
         }
         if mods.ctrl && !mods.alt && !mods.shift && (ev.a == 'x' || ev.a == 'X') {
-            let text = warped.find.cut_text(mut s.find)
+            let text = vein.find.cut_text(mut s.find)
             if !text.is_empty() {
                 s.clipboard = .Some(move text)
                 find(mut s, 0)
@@ -347,20 +381,20 @@ priv fn find_key(mut s: warped.session.PaneSession, ev: ui.engine.HostEvent, ime
             return
         }
         if mods.ctrl && mods.shift && (ev.a == 'f' || ev.a == 'F') {
-            warped.find.select_all(mut s.find)
+            vein.find.select_all(mut s.find)
             return
         }
         if (key == .Some(.Enter) || key == .Some(.Tab)) && !mods.ctrl && !mods.alt { find(mut s, if mods.shift { -1 } else { 1 }); return }
         if mods.ctrl && !mods.alt && (ev.a == 'u' || ev.a == 'U') {
-            warped.find.clear_query(mut s.find)
+            vein.find.clear_query(mut s.find)
         } else if key == .Some(.Backspace) && mods.ctrl {
-            warped.find.delete_word_left(mut s.find)
+            vein.find.delete_word_left(mut s.find)
         } else if key == .Some(.Backspace) {
-            warped.find.backspace(mut s.find)
+            vein.find.backspace(mut s.find)
         } else if key == .Some(.Delete) && mods.ctrl && !mods.alt && !mods.shift {
-            warped.find.delete_word_right(mut s.find)
+            vein.find.delete_word_right(mut s.find)
         } else if key == .Some(.Delete) {
-            warped.find.delete_forward(mut s.find)
+            vein.find.delete_forward(mut s.find)
         } else if mods.alt && !mods.ctrl && !mods.shift && (ev.a == 99 || ev.a == 67) { s.find.case_sensitive = !s.find.case_sensitive }
         else if mods.alt && !mods.ctrl && !mods.shift && (ev.a == 114 || ev.a == 82) { s.find.use_regex = !s.find.use_regex }
         else { return }
@@ -368,12 +402,12 @@ priv fn find_key(mut s: warped.session.PaneSession, ev: ui.engine.HostEvent, ime
     find(mut s, 0)
 }
 
-priv fn is_find_global_action(action: warped.keybinds.WarpAction) -> bool {
+priv fn is_find_global_action(action: vein.keybinds.VeinAction) -> bool {
     match action {
         .NewTab | .CloseActivePane | .SplitRight | .SplitDown
         | .NextTab | .PrevTab | .SelectTab(_) | .SelectLastTab
         | .MoveTabLeft | .MoveTabRight
-        | .NextPane | .PrevPane | .ToggleMaximizePane | .ToggleSyncInputs
+        | .NextPane | .PrevPane | .ToggleMaximizePane | .ToggleSyncInputs | .ToggleSidebar
         | .FocusPaneLeft | .FocusPaneRight | .FocusPaneUp | .FocusPaneDown
         | .ZoomIn | .ZoomOut | .ZoomReset => true
         _ => false
@@ -385,9 +419,9 @@ priv fn keyboard(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.P
     if a.sessions[i].find.open {
         let fmods = ui.terminal.mods_from_host(ev.mods)
         if ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_KEY_UP {
-            let fctx = warped.keybinds.KeybindContext { has_selection: false, has_selected_block: false,
+            let fctx = vein.keybinds.KeybindContext { has_selection: false, has_selected_block: false,
                 overlay_open: true, in_alt_screen: a.sessions[i].pane.term.is_alt_screen() }
-            if warped.keybinds.resolve_host_key(ev.a, fmods, fctx) is .Some(action) {
+            if vein.keybinds.resolve_host_key(ev.a, fmods, fctx) is .Some(action) {
                 if is_find_global_action(action) {
                     if ev.kind == ui.engine.EV_KEY { dispatch(mut a, action, ev.t_ns) }
                     return
@@ -399,45 +433,53 @@ priv fn keyboard(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.P
         } else { find_key(mut a.sessions[i],ev,ime) }
         return
     }
+    if ev.kind == ui.engine.EV_KEY && ev.a == 13 {
+        a.git_refresh = true
+        a.git_due = ev.t_ns+350000000u64
+    }
     let selected = a.sessions[i].pane.selection is .Some(_) || a.sessions[i].rect_sel is .Some(_)
     let block = a.sessions[i].blocks.selected is .Some(_)
-    let ctx = warped.keybinds.KeybindContext { has_selection: selected, has_selected_block: block,
+    let ctx = vein.keybinds.KeybindContext { has_selection: selected, has_selected_block: block,
         overlay_open: selected || block || !(a.sessions[i].pane.overlay is .None), in_alt_screen: a.sessions[i].pane.term.is_alt_screen() }
     let mods = ui.terminal.mods_from_host(ev.mods)
     if ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_KEY_UP {
-        if warped.keybinds.resolve_host_key(ev.a,mods,ctx) is .Some(action) {
+        if vein.keybinds.resolve_host_key(ev.a,mods,ctx) is .Some(action) {
             if ev.kind == ui.engine.EV_KEY { dispatch(mut a,action,ev.t_ns) }
             return
         }
     }
     let event = translate(a.sessions[i],ev,ime,mut a.tracker)
     if event is .Some(key) {
-        for id in warped.layout.input_target_panes(a.layout) {
+        for id in vein.layout.input_target_panes(a.layout) {
             let j = index(a,id)
             if ev.kind == ui.engine.EV_KEY && ui.terminal.key_from_host(ev.a,mods) == .Some(.Enter) {
                 if !a.sessions[j].pane.term.is_alt_screen() {
-                    let row = warped.session.cursor_row(a.sessions[j])
-                    warped.blocks.on_enter_fallback(mut a.sessions[j].blocks,row)
+                    let row = vein.session.cursor_row(a.sessions[j])
+                    vein.blocks.on_enter_fallback(mut a.sessions[j].blocks,row)
                     scroll(mut a.sessions[j],.Bottom)
                 }
             }
-            warped.session.input(mut a.sessions[j],key,ev.t_ns)
+            vein.session.input(mut a.sessions[j],key,ev.t_ns)
         }
     }
 }
 
-priv fn rects(a: AppState) -> Vec<warped.layout.PaneRect> {
-    warped.layout.visible_rects(a.layout,0.0,34.0,a.width,if a.height > 34.0 { a.height-34.0 } else { 1.0 })
+priv fn term_x(a: AppState) -> f32 {
+    if a.sidebar_open { (a.width-1.0).max(0.0).min(251.0) } else { 0.0 }
 }
 
-priv fn first_row(s: warped.session.PaneSession) -> u64 {
+priv fn rects(a: AppState) -> Vec<vein.layout.PaneRect> {
+    vein.layout.visible_rects(a.layout,term_x(a),34.0,a.width-term_x(a),(a.height-68.0).max(1.0))
+}
+
+priv fn first_row(s: vein.session.PaneSession) -> u64 {
     if s.pane.term.is_alt_screen() { return 0 }
     let sb = s.pane.term.scrollback_len()
     let off = s.pane.term.viewport_offset()
     if off > sb { 0 } else { sb-off }
 }
 
-priv fn viewport_row_text(s: warped.session.PaneSession, vp_row: u64) -> str {
+priv fn viewport_row_text(s: vein.session.PaneSession, vp_row: u64) -> str {
     if s.pane.term.is_alt_screen() { return s.pane.term.row_text(vp_row) }
     let sb = s.pane.term.scrollback_len()
     let abs = first_row(s) + vp_row
@@ -446,12 +488,21 @@ priv fn viewport_row_text(s: warped.session.PaneSession, vp_row: u64) -> str {
     s.pane.term.row_text(vp_row)
 }
 
-priv fn pointer(mut s: warped.session.PaneSession, ev: ui.engine.HostEvent, x: f32, y: f32, mut tracker: ui.terminal.InputTracker) needs { pty.PtySys, std.os.Libc } {
+priv fn pointer(mut s: vein.session.PaneSession, ev: ui.engine.HostEvent, x: f32, pixel_y: f32, mut tracker: ui.terminal.InputTracker) needs { pty.PtySys, std.os.Libc } {
+    let layout = block_layout(s,s.height)
+    let m = s.pane.metrics
+    let hit = 0u64
+    for i in 0..layout.row_offsets.len() {
+        if layout.row_offsets[i] > pixel_y { break }
+        hit = i
+    }
+    let inside = pixel_y >= layout.row_offsets[hit] && pixel_y < layout.row_offsets[hit]+m.cell_h
+    let y = if s.pane.term.is_alt_screen() { pixel_y } else { m.pad_y+hit.to_f32()*m.cell_h+0.5 }
     let e = ev
     if e.kind != ui.engine.EV_SCROLL { e.a = (x*16.0).to_i32(); e.b = (y*16.0).to_i32() }
     let mods = ui.terminal.mods_from_host(e.mods)
     let reporting = !(s.pane.term.modes().mouse_tracking is .None)
-    let send = warped.selection.should_forward_mouse(warped.selection.MouseOptions { enabled: s.mouse_reporting, reporting, shift: mods.shift })
+    let send = vein.selection.should_forward_mouse(vein.selection.MouseOptions { enabled: s.mouse_reporting, reporting, shift: mods.shift })
     if reporting && !send { e.mods = e.mods | 2u32 }
     let .Some(event) = ui.terminal.translate_host_event(e,s.pane.metrics,s.pane.term.size(),x,y,ui.terminal.InputContext {},"",mut tracker) else { return }
     let (col,row) = s.pane.metrics.hit_cell(x,y,s.pane.term.size())
@@ -476,22 +527,22 @@ priv fn pointer(mut s: warped.session.PaneSession, ev: ui.engine.HostEvent, x: f
     if event is .PointerDown { button, clicks, .. } {
         s.smart_pressed = false
         if !send && button == .Left {
-            warped.blocks.clear_selection(mut s.blocks)
+            vein.blocks.clear_selection(mut s.blocks)
             s.rect_sel = .None
             if mods.ctrl && mods.alt {
                 s.pane.selection = .None
                 s.pane.term.clear_selection()
                 s.dragging_rect = true
-                s.rect_sel = .Some(warped.selection.RectSelection { anchor_row: abs, anchor_col: col, head_row: abs, head_col: col })
+                s.rect_sel = .Some(vein.selection.RectSelection { anchor_row: abs, anchor_col: col, head_row: abs, head_col: col })
                 return
             }
             if mods.ctrl {
                 let uri: Option<str> = if s.pane.term.hyperlink_at(row,col) is .Some(link) { .Some(link.uri.clone()) } else { .None }
-                s.link = warped.selection.detect_clickable_link(viewport_row_text(s,row),s.cwd,col,uri)
+                s.link = vein.selection.detect_clickable_link(viewport_row_text(s,row),s.cwd,col,uri)
                 if s.link is .Some(_) { return }
             }
             if clicks is .Double {
-                if warped.selection.smart_select_at(viewport_row_text(s,row),col,s.smart_selection) is .Some(span) {
+                if vein.selection.smart_select_at(viewport_row_text(s,row),col,s.smart_selection) is .Some(span) {
                     let sel = vt.Selection { anchor: vt.AbsPoint { abs_row: abs,col: span.0 },
                         focus: vt.AbsPoint { abs_row: abs,col: span.1-1 },kind: .Char }
                     s.pane.term.set_selection(sel)
@@ -507,22 +558,21 @@ priv fn pointer(mut s: warped.session.PaneSession, ev: ui.engine.HostEvent, x: f
         s.custom_hover = .None
         if !send && !mods.shift && s.pane.term.is_alt_screen() && (!s.pane.term.modes().alt_scroll || reporting) {
             let seq = if delta_lines > 0 { "\x1b[A" } else { "\x1b[B" }
-            warped.session.write_bytes(mut s,seq)
+            vein.session.write_bytes(mut s,seq)
             return
         }
     }
-    warped.session.input(mut s,event,ev.t_ns)
+    vein.session.input(mut s,event,ev.t_ns)
     if ev.kind == ui.engine.EV_MOVE {
-        let m = s.pane.metrics
         let rows = s.pane.term.rows()
-        let in_grid = x >= m.pad_x && y >= m.pad_y && row < rows && y < m.pad_y + rows.to_f32() * m.cell_h
+        let in_grid = inside && x >= m.pad_x && y >= m.pad_y && row < rows && y < m.pad_y + rows.to_f32() * m.cell_h
         if s.pane.hover is .None && !send && in_grid && !s.dragging_rect {
             let line = viewport_row_text(s,row)
-            if warped.selection.detect_clickable_link_span(line, col, s.cwd, .None) is .Some(span) {
+            if vein.selection.detect_clickable_link_span(line, col, s.cwd, .None) is .Some(span) {
                 if span.end_col > span.start_col && col >= span.start_col && col < span.end_col {
                     let is_ext = (span.target.contains("://") && !span.target.starts_with("file://")) || span.target.starts_with("mailto:")
-                    let resolved = if is_ext { span.target.clone() } else { warped.selection.resolve_local_path(span.target, s.cwd) }
-                    s.custom_hover = .Some(warped.session.HoveredLink {
+                    let resolved = if is_ext { span.target.clone() } else { vein.selection.resolve_local_path(span.target, s.cwd) }
+                    s.custom_hover = .Some(vein.session.HoveredLink {
                         row, start_col: span.start_col, end_col: span.end_col,
                         target: span.target, resolved_target: resolved,
                     })
@@ -535,51 +585,50 @@ priv fn pointer(mut s: warped.session.PaneSession, ev: ui.engine.HostEvent, x: f
 
 @derive(Copy)
 priv struct TabStrip {
-    first: u64, end: u64, width: f32, left: f32, plus: f32, badges: f32,
-    zoom: bool, maximized: bool, sync: bool
+    first: u64, end: u64, width: f32, left: f32, plus: f32, badges: f32
 }
 
 priv fn tab_strip(a: AppState) -> TabStrip {
     let n = a.layout.tabs.len()
     let active_idx = a.layout.active_tab
-    let right = a.width-6.0
-    // Keep room for one tab, the two overflow controls and the new-tab button.
-    let minimum: f32 = if n > 1 { 162.0 } else { 122.0 }
-    let sync = a.layout.tabs[active_idx].sync_inputs && right >= minimum+56.0
-    if sync { right -= 56.0 }
-    let maximized = a.layout.tabs[active_idx].maximized_pane is .Some(_) && right >= minimum+56.0
-    if maximized { right -= 56.0 }
-    let zoom = a.font_size != a.default_font_size && right >= minimum+44.0
-    if zoom { right -= 44.0 }
-    let overflow = n > 1 && n.to_f32()*88.0 > right-34.0
-    let left: f32 = if overflow { 20.0 } else { 0.0 }
-    let space = right-34.0-2.0*left
+    let right = a.width-144.0
+    let overflow = n > 1 && n.to_f32()*88.0 > right-80.0
+    let arrow: f32 = if overflow { 20.0 } else { 0.0 }
+    let left = 52.0+arrow
+    let space = right-80.0-2.0*arrow
     let count = if !overflow { n } else if space < 88.0 { 1u64 } else { (space/88.0).to_u64() }
     let first = if active_idx > count/2 { active_idx-count/2 } else { 0u64 }
     if first+count > n { first = n-count }
     let width = space/count.to_f32()
-    if width > 196.0 { width = 196.0 }
+    if width > 200.0 { width = 200.0 }
     if width < 0.0 { width = 0.0 }
-    TabStrip { first,end: first+count,width,left,plus: 2.0*left+width*count.to_f32(),badges: right,zoom,maximized,sync }
+    TabStrip { first,end: first+count,width,left,plus: left+width*count.to_f32()+arrow+4.0,badges: right }
 }
 
-priv fn tab_click(mut a: AppState,now: u64) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+priv fn tab_click(mut a: AppState,now: u64,button: ui.Button) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     let p = tab_strip(a)
-    if a.x < 0.0 || a.x >= p.badges { return }
+    if button == .Right { return }
+    if button == .Left && a.x >= a.width-138.0 {
+        a.window_action = if a.x >= a.width-46.0 { .Close } else if a.x >= a.width-92.0 { .ToggleMaximize } else { .Minimize }
+        return
+    }
+    if button == .Left && over(a,20.0,5.0,24.0,24.0) { dispatch(mut a,.ToggleSidebar,now); return }
+    if a.x < 52.0 || a.x >= p.badges { return }
+    if button == .Middle && (a.x < p.left || a.x >= p.left+p.width*(p.end-p.first).to_f32()) { return }
     if a.x < p.left {
-        if p.first > 0 { warped.layout.select_tab(mut a.layout,p.first-1) }
+        if p.first > 0 { vein.layout.select_tab(mut a.layout,p.first-1) }
     } else if a.x >= p.plus {
-        if a.x < p.plus+34.0 { dispatch(mut a,.NewTab,now) }
-    } else if a.x >= p.plus-p.left {
-        if p.end < a.layout.tabs.len() { warped.layout.select_tab(mut a.layout,p.end) }
+        if over(a,p.plus,5.0,24.0,24.0) { dispatch(mut a,.NewTab,now) }
+    } else if a.x >= p.plus-4.0-(p.left-52.0) {
+        if p.end < a.layout.tabs.len() { vein.layout.select_tab(mut a.layout,p.end) }
     } else {
         for n in p.first..p.end {
             let end = p.left+(n+1-p.first).to_f32()*p.width
             if a.x < end {
-                if p.width >= 40.0 && a.x >= end-24.0 {
-                    let ids = warped.layout.close_tab(mut a.layout,n)
+                if button == .Middle || (p.width >= 26.0 && over(a,end-26.0,6.5,20.0,20.0)) {
+                    let ids = vein.layout.close_tab(mut a.layout,n)
                     remove(mut a,ids)
-                } else { warped.layout.select_tab(mut a.layout,n) }
+                } else { vein.layout.select_tab(mut a.layout,n) }
                 return
             }
         }
@@ -603,36 +652,36 @@ priv fn find_cursor_at_x(query: str, dx: f32, cell_adv: f32) -> u64 {
     idx
 }
 
-priv fn find_click(mut s: warped.session.PaneSession, x: f32, y: f32, w: f32, h: f32, cell_w_ratio: f32, double_click: bool) -> Option<u64> {
+priv fn find_click(mut s: vein.session.PaneSession, x: f32, y: f32, w: f32, h: f32, cell_w_ratio: f32, double_click: bool) -> Option<u64> {
     let p = find_layout(w)
-    let bar_h = find_bar_height(w, h)
+    let bar_h = find_bar_height(h)
     let tiny = w < 84.0
-    let pad_r: f32 = if tiny { 2.0 } else { 8.0 }
+    let pad_r: f32 = if w < 180.0 { 2.0 } else { 8.0 }
     let field_y: f32 = if bar_h < 34.0 { 2.0 } else { 4.0 }
     let field_end_y: f32 = if bar_h < 34.0 { bar_h - 2.0 } else { 32.0 }
     if x < 0.0 || x >= w { return .None }
-    if y >= field_y && y < field_end_y && x >= p.exit && x < w - if tiny { 1.0 } else { 4.0 } { s.find.open = false; return .None }
+    if y >= field_y && y < field_end_y && x >= p.exit && x < w { s.find.open = false; return .None }
     if y >= field_y && y < field_end_y && x >= p.field_x && x < p.field_end {
         if double_click {
-            warped.find.select_all(mut s.find)
+            vein.find.select_all(mut s.find)
             return .None
         }
         let raw_text_w = p.field_end - p.text_x - pad_r
         let text_w = if raw_text_w > 4.0 { raw_text_w } else { 4.0 }
         let cell_adv = 12.0 * cell_w_ratio
-        let view = warped.find.find_view_window(s.find.query, warped.find.cursor_byte(s.find), text_w, cell_adv)
+        let view = vein.find.find_view_window(s.find.query, vein.find.cursor_byte(s.find), text_w, cell_adv)
         let idx = find_cursor_at_x(s.find.query, (x - p.text_x) + view.1.to_f32() * cell_adv, cell_adv)
-        warped.find.set_cursor(mut s.find, idx)
+        vein.find.set_cursor(mut s.find, idx)
         s.find.sel_anchor = .Some(idx)
         return .Some(view.1)
     }
-    if tiny || (w < 300.0 && bar_h < 60.0) { return .None }
+    if tiny || bar_h < 32.0 { return .None }
     if y < p.row || y >= p.row+27.0 || x >= p.end { return .None }
     if x >= p.next { find(mut s,-1) }
     else if x >= p.prev { find(mut s,1) }
     else if x >= p.count_x { return .None }
-    else if x >= p.regex_x { s.find.use_regex = !s.find.use_regex; find(mut s,0) }
     else if x >= p.case_x { s.find.case_sensitive = !s.find.case_sensitive; find(mut s,0) }
+    else if x >= p.regex_x { s.find.use_regex = !s.find.use_regex; find(mut s,0) }
     .None
 }
 
@@ -681,14 +730,16 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
             let i = index(a,r.pane_id)
             if i < a.sessions.len() {
                 let pw = r.w - if r.x+r.w < a.width { 1.0 } else { 0.0 }
-                let text_x = find_layout(pw).text_x
+                let ph = r.h - if r.y+r.h < a.height-34.0 { 1.0 } else { 0.0 }
+                let f = find_frame(pw,ph,strip(visible.len()))
+                let text_x = f.x+find_layout(f.w).text_x
                 let cell_adv = 12.0 * a.cell_w_ratio
                 let idx = find_cursor_at_x(a.sessions[i].find.query, ((a.x - r.x) - text_x) + a.find_drag_scroll_cols.to_f32() * cell_adv, cell_adv)
                 a.sessions[i].find.cursor = idx
                 if ev.kind == ui.engine.EV_UP && a.sessions[i].find.sel_anchor == .Some(idx) {
-                    warped.find.clear_selection(mut a.sessions[i].find)
+                    vein.find.clear_selection(mut a.sessions[i].find)
                 } else {
-                    a.sessions[i].find.query_selected = warped.find.selection_range(a.sessions[i].find) is .Some(_)
+                    a.sessions[i].find.query_selected = vein.find.selection_range(a.sessions[i].find) is .Some(_)
                 }
             }
             break
@@ -702,32 +753,58 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
     if a.y < 34.0 && a.captured_pane is .None && a.dragging_split is .None {
         a.hovered_divider = .None
         clear_custom_hover(mut a)
-        if ev.kind == ui.engine.EV_DOWN { tab_click(mut a,ev.t_ns) }
+        if ev.kind == ui.engine.EV_DOWN { tab_click(mut a,ev.t_ns,ui.engine.button_from_mods(ev.mods)) }
         return
     }
-    let body_h = if a.height > 34.0 { a.height-34.0 } else { 1.0 }
+    let tx = term_x(a)
+    if a.captured_pane is .None && a.dragging_split is .None && (a.x < tx || a.y >= a.height-34.0) {
+        a.hovered_divider = .None
+        clear_custom_hover(mut a)
+        if a.x < tx && ev.kind == ui.engine.EV_SCROLL {
+            a.tree.scroll_by(-ev.b.to_f32()/16.0,(a.height-SIDEBAR_LIST_Y-SIDEBAR_BOTTOM_PAD).max(0.0),SIDEBAR_ROW_H)
+        }
+        if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) == .Left {
+            if a.x < tx {
+                if over(a,216.0,40.0,24.0,24.0) { dispatch(mut a,.ToggleSidebar,ev.t_ns) }
+                else if over(a,192.0,40.0,24.0,24.0) { a.tree_refresh = true }
+                else if over(a,168.0,40.0,24.0,24.0) { a.tree_parent = true }
+                else if over(a,10.0,40.0,158.0,25.0) { a.tree_click = .Some(0) }
+                else if over(a,10.0,SIDEBAR_LIST_Y,230.0,a.height-SIDEBAR_LIST_Y-SIDEBAR_BOTTOM_PAD) {
+                    a.tree_click = .Some(1+((a.y-SIDEBAR_LIST_Y+a.tree.scroll_offset)/SIDEBAR_ROW_H).to_u64())
+                }
+            } else if over(a,tx+12.0,a.height-CHIP_BOTTOM,a.cwd_width,CHIP_H) {
+                let i = index(a,active(a))
+                a.sessions[i].link = .Some(a.sessions[i].cwd.clone())
+            } else if over(a,tx+20.0+a.cwd_width,a.height-CHIP_BOTTOM,a.git_width,CHIP_H) {
+                a.git_refresh = true
+                a.git_due = ev.t_ns
+            }
+        }
+        return
+    }
+    let body_h = (a.height-68.0).max(1.0)
     if a.dragging_split is .Some(div) {
         if ev.kind == ui.engine.EV_MOVE {
-            let _ = warped.layout.set_split_ratio(mut a.layout,div.entry_index,0.0,34.0,a.width,body_h,a.x,a.y)
+            let _ = vein.layout.set_split_ratio(mut a.layout,div.entry_index,tx,34.0,a.width-tx,body_h,a.x,a.y)
             a.hovered_divider = .Some(div)
             clear_custom_hover(mut a)
             return
         }
         if ev.kind == ui.engine.EV_UP {
             a.dragging_split = .None
-            a.hovered_divider = warped.layout.find_divider_at(a.layout,0.0,34.0,a.width,body_h,a.x,a.y,4.0)
+            a.hovered_divider = vein.layout.find_divider_at(a.layout,tx,34.0,a.width-tx,body_h,a.x,a.y,4.0)
             return
         }
     }
     if ev.kind == ui.engine.EV_MOVE && a.captured_pane is .None && a.y >= 34.0 {
-        a.hovered_divider = warped.layout.find_divider_at(a.layout,0.0,34.0,a.width,body_h,a.x,a.y,4.0)
+        a.hovered_divider = vein.layout.find_divider_at(a.layout,tx,34.0,a.width-tx,body_h,a.x,a.y,4.0)
         if a.hovered_divider is .Some(_) {
             clear_custom_hover(mut a)
             return
         }
     }
     if ev.kind == ui.engine.EV_DOWN && a.captured_pane is .None && a.y >= 34.0 {
-        if warped.layout.find_divider_at(a.layout,0.0,34.0,a.width,body_h,a.x,a.y,4.0) is .Some(div) {
+        if vein.layout.find_divider_at(a.layout,tx,34.0,a.width-tx,body_h,a.x,a.y,4.0) is .Some(div) {
             a.dragging_split = .Some(div)
             a.hovered_divider = .Some(div)
             clear_custom_hover(mut a)
@@ -744,16 +821,17 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
         let x = a.x-r.x
         let y = a.y-r.y
         if ev.kind == ui.engine.EV_DOWN || (a.focus_pane_on_hover && ev.kind == ui.engine.EV_MOVE) {
-            let _ = warped.layout.focus_pane(mut a.layout,r.pane_id)
+            let _ = vein.layout.focus_pane(mut a.layout,r.pane_id)
             if r.pane_id != prev_active {
                 let prev_i = index(a, prev_active)
                 if prev_i < a.sessions.len() { a.sessions[prev_i].custom_hover = .None }
             }
         }
         let pw = r.w - if r.x+r.w < a.width { 1.0 } else { 0.0 }
-        let ph = r.h - if r.y+r.h < a.height { 1.0 } else { 0.0 }
-        let offset = strip(a.sessions[i],pw,ph)
-        if a.captured_pane is .None && y < offset {
+        let ph = r.h - if r.y+r.h < a.height-34.0 { 1.0 } else { 0.0 }
+        let offset = strip(visible.len())
+        let f = find_frame(pw,ph,offset)
+        if a.captured_pane is .None && a.sessions[i].find.open && over(a,r.x+f.x,r.y+f.y,f.w,f.h) {
             a.sessions[i].custom_hover = .None
             if ev.kind == ui.engine.EV_DOWN {
                 let double_click = a.find_last_click_ns > 0 && ev.t_ns >= a.find_last_click_ns
@@ -765,13 +843,25 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
                     a.find_last_click_ns = ev.t_ns
                     a.find_last_click_x = x
                 }
-                if find_click(mut a.sessions[i], x, y, pw, ph, a.cell_w_ratio, double_click) is .Some(scroll_cols) {
+                if find_click(mut a.sessions[i], x-f.x, y-f.y, f.w, f.h, a.cell_w_ratio, double_click) is .Some(scroll_cols) {
                     a.find_dragging = true
                     a.find_drag_pane = .Some(r.pane_id)
                     a.find_drag_scroll_cols = scroll_cols
                 }
             }
             return
+        }
+        if a.captured_pane is .None && y < offset {
+            if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) == .Left && x >= pw-26.0 && x < pw-6.0 && y >= 5.0 && y < 25.0 {
+                dispatch(mut a,.CloseActivePane,ev.t_ns)
+            }
+            return
+        }
+        if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) == .Left && x >= pw-36.0 && x < pw-12.0 {
+            if copy_at(a.sessions[i],ph-offset,y-offset) is .Some(text) {
+                a.sessions[i].clipboard = .Some(text.clone())
+                return
+            }
         }
         if ev.kind == ui.engine.EV_DOWN { a.captured_pane = .Some(r.pane_id) }
         if ev.kind == ui.engine.EV_UP { a.captured_pane = .None }
@@ -780,6 +870,6 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
     }
 }
 
-priv fn translate(s: warped.session.PaneSession,ev: ui.engine.HostEvent,ime: str,mut tracker: ui.terminal.InputTracker) -> Option<ui.terminal.PaneInput> {
+priv fn translate(s: vein.session.PaneSession,ev: ui.engine.HostEvent,ime: str,mut tracker: ui.terminal.InputTracker) -> Option<ui.terminal.PaneInput> {
     ui.terminal.translate_host_event(ev,s.pane.metrics,s.pane.term.size(),0.0,0.0,ui.terminal.InputContext {},ime,mut tracker)
 }

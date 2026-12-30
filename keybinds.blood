@@ -1,7 +1,7 @@
-namespace warped.keybinds
+namespace vein.keybinds
 
 @derive(Copy, Eq, Show)
-pub enum WarpAction {
+pub enum VeinAction {
     SelectTab(u64),
     CloseOverlay,
     NextTab,
@@ -32,6 +32,7 @@ pub enum WarpAction {
     FocusPaneLeft,
     FocusPaneRight,
     ToggleSyncInputs,
+    ToggleSidebar,
     CopyBlockOutput,
     ScrollPageUp,
     ScrollPageDown,
@@ -47,14 +48,14 @@ pub struct KeybindContext {
     in_alt_screen: bool = false,
 }
 
-pub fn resolve_host_key(code: i32, mods: vt.KeyMods, ctx: KeybindContext) -> Option<WarpAction> {
+pub fn resolve_host_key(code: i32, mods: vt.KeyMods, ctx: KeybindContext) -> Option<VeinAction> {
     if ui.terminal.key_from_host(code, mods) is .Some(key) {
         return resolve_key(key, mods, ctx)
     }
     .None
 }
 
-pub fn resolve_key(input: vt.Key, mods: vt.KeyMods, ctx: KeybindContext) -> Option<WarpAction> {
+pub fn resolve_key(input: vt.Key, mods: vt.KeyMods, ctx: KeybindContext) -> Option<VeinAction> {
     if mods.super_key { return .None }
     let key = input
     if input is .Char(cp) {
@@ -81,6 +82,7 @@ pub fn resolve_key(input: vt.Key, mods: vt.KeyMods, ctx: KeybindContext) -> Opti
         if key == .Down && !ctx.in_alt_screen { return .Some(.SelectBlockBelow) }
     }
     if mods.ctrl && mods.shift && !mods.alt {
+        if key == .Char('b') { return .Some(.ToggleSidebar) }
         if key == .Char('t') { return .Some(.NewTab) }
         if key == .Char('w') { return .Some(.CloseActivePane) }
         if key == .Char('d') { return .Some(.SplitRight) }

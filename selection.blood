@@ -1,4 +1,4 @@
-namespace warped.selection
+namespace vein.selection
 
 @derive(Copy, Eq)
 pub struct SelectionSpan {
@@ -49,7 +49,7 @@ pub fn columns(mut c: CellCursor, line: str, lo: u64, hi: u64, method: ui.tokens
     (start, end.col)
 }
 
-priv fn byte_at(line: str, col: u64, round_up: bool = false) -> u64 {
+pub fn byte_at(line: str, col: u64, round_up: bool = false) -> u64 {
     let c = CellCursor {}
     while c.byte < line.len() && c.col < col {
         let start = c.byte

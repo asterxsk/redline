@@ -1,7 +1,10 @@
 Package {
     name: "vein"
     version: "0.1.0"
-    ffi: Ffi {}
+    ffi: Ffi {
+        symbols: ["vein_win_*", "vein_local_hhmm"]
+        windows: Link { c_sources: ["win_chrome.c"], libs: ["user32", "dwmapi"] }
+    }
     caps: [.Env, .Fs, .Stdio, .Clock, .Process, .Net, .Random, .Scheduler]
     entry: "vein.main"
     windows: Windows {

@@ -1,8 +1,8 @@
-namespace warped.config
+namespace vein.config
 
 test "defaults and invalid fields" {
     let cfg = parse_toml("")
-    assert cfg == WarpedConfig {}
+    assert cfg == VeinConfig {}
     assert cfg.appearance.font_name == "JetBrainsMono NFM"
     assert cfg.appearance.theme == .Dark && cfg.appearance.cursor == .Block
     assert cfg.terminal.shell == .None && cfg.terminal.osc52_mode == .WriteOnly
@@ -17,7 +17,7 @@ test "defaults and invalid fields" {
 }
 
 test "custom settings roundtrip with escaped strings" {
-    let cfg = WarpedConfig {
+    let cfg = VeinConfig {
         appearance: AppearanceConfig {
             theme: .Light, font_name: "Test \"Font\"\nMono", font_size: 15.5,
             line_height_ratio: 1.1, cursor: .Underline, cursor_blink: false,
@@ -34,7 +34,7 @@ test "custom settings roundtrip with escaped strings" {
 }
 
 test "command line options" {
-    let cli = parse_cli_args(["warped", "--cwd", "dir name", "--shell", "pwsh", "--position", "-2.5,42", "--startup-bench"])
+    let cli = parse_cli_args(["vein", "--cwd", "dir name", "--shell", "pwsh", "--position", "-2.5,42", "--startup-bench"])
     assert cli.cwd == .Some("dir name") && cli.shell == .Some("pwsh")
     assert cli.startup_bench && cli.position == .Some((-2.5, 42.0))
     assert cli.warnings.is_empty()
@@ -49,8 +49,8 @@ test "command line options" {
 test "create missing settings and preserve existing settings" {
     provide { std.sys.MemFs } {
         let path = "/config/vein/settings.toml"
-        assert load_path(path)? == WarpedConfig {}
-        assert std.sys.Fs.read_text(path)? == to_toml(WarpedConfig {})
+        assert load_path(path)? == VeinConfig {}
+        assert std.sys.Fs.read_text(path)? == to_toml(VeinConfig {})
         let custom = "[window]\nwidth = 999"
         std.sys.write_text(path, custom)?
         assert load_path(path)?.window.width == 999.0
@@ -72,7 +72,7 @@ test "theme override accepts only dark and light" {
 test "save_at persists updated font size" {
     provide { std.sys.MemFs } {
         let path = "/config/vein/settings.toml"
-        let cfg = WarpedConfig {}
+        let cfg = VeinConfig {}
         cfg.appearance.font_size = 15.0
         assert save_at(path, cfg)
         assert load_or_create_at(path).appearance.font_size == 15.0
@@ -85,10 +85,10 @@ test "host creates nested settings and reloads edited TOML" {
         defer { tmp.close_quiet() }
         let root = tmp.path()
         let path = if std.os.target_os() == 2u8 { "$root\\vein\\config\\settings.toml" } else { "$root/vein/config/settings.toml" }
-        assert load_or_create_at(path) == WarpedConfig {}
+        assert load_or_create_at(path) == VeinConfig {}
         assert std.sys.Fs.exists(path)?
         let cfg = parse_toml(std.sys.Fs.read_text(path)?)
-        assert cfg == WarpedConfig {}
+        assert cfg == VeinConfig {}
         cfg.appearance.theme = .Light
         cfg.appearance.font_size = 15.0
         std.sys.write_text(path,to_toml(cfg))?
@@ -116,7 +116,7 @@ test "numeric TOML settings clamp to safe ranges and reject NaN or infinity" {
     assert high.terminal.scrollback_lines == 1000000
 
     let nonfinite = parse_toml("[appearance]\nfont_size=nan\nline_height_ratio=inf\nwindow_padding=-inf\nalt_screen_padding=nan\n[window]\nwidth=inf\nheight=nan")
-    let def = WarpedConfig {}
+    let def = VeinConfig {}
     assert nonfinite.appearance.font_size == def.appearance.font_size
     assert nonfinite.appearance.line_height_ratio == def.appearance.line_height_ratio
     assert nonfinite.appearance.window_padding == def.appearance.window_padding

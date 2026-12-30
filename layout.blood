@@ -1,4 +1,4 @@
-namespace warped.layout
+namespace vein.layout
 
 @derive(Copy, Eq)
 pub enum SplitDir { Horizontal, Vertical }

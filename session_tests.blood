@@ -1,21 +1,21 @@
-namespace warped.session
+namespace vein.session
 
 test "streamed markers retain exact rows and exit status" {
     provide { pty.PtySys, std.os.Libc } {
-        let s = new(1, warped.config.WarpedConfig {}, "")
+        let s = new(1, vein.config.VeinConfig {}, "")
         feed(mut s, "\x1b]13", 1)
         feed(mut s, "3;A\x07$ \x1b]133;B\x07echo ok\r\n\x1b]133;C\x07ok\r\n\x1b]133;D;12\x1b", 2)
         feed(mut s, "\\\x1b]133;A\x07", 3)
         assert s.blocks.blocks.len() == 2
         assert s.blocks.blocks[0].exit_code == .Some(12)
-        assert warped.blocks.extract_terminal_text(s.pane.term,s.blocks.blocks[0],true) == "ok"
+        assert vein.blocks.extract_terminal_text(s.pane.term,s.blocks.blocks[0],true) == "ok"
         close(move s)
     }
 }
 
 test "OSC clipboard permissions, title, bracketed paste and device reports" {
     provide { pty.PtySys, std.os.Libc } {
-        let s = new(1, warped.config.WarpedConfig {}, "")
+        let s = new(1, vein.config.VeinConfig {}, "")
         feed(mut s, "\x1b]2;demo\x07\x1b]52;c;b2s=\x07\x1b[?2004h", 1)
         assert s.title == "demo"
         assert s.clipboard == .Some("ok")
@@ -33,16 +33,16 @@ test "OSC clipboard permissions, title, bracketed paste and device reports" {
 
 test "live ConPTY shell output reaches the terminal screen" {
     provide { pty.PtySys, std.os.Libc, ui.WindowHost } {
-        let s = new(1, warped.config.WarpedConfig {}, "")
+        let s = new(1, vein.config.VeinConfig {}, "")
         let win = std.os.target_os() == 2u8
-        let args: Vec<str> = if win { ["/d","/c","echo WARPED_BLOOD_PTY_OK"] } else { ["-c","echo WARPED_BLOOD_PTY_OK"] }
+        let args: Vec<str> = if win { ["/d","/c","echo VEIN_BLOOD_PTY_OK"] } else { ["-c","echo VEIN_BLOOD_PTY_OK"] }
         let ok = try { spawn(mut s, if win { "cmd.exe" } else { "/bin/sh" }, args.view_of())?; true } catch { std.sys.IoError { .. } => false }
         assert ok
         let found = false
         for i in 0..500 {
             poll(mut s,i*10000000)
             for row in 0..s.pane.term.rows() {
-                if s.pane.term.row_text(row).contains("WARPED_BLOOD_PTY_OK") { found = true }
+                if s.pane.term.row_text(row).contains("VEIN_BLOOD_PTY_OK") { found = true }
             }
             if found || s.exited { break }
             ui.WindowHost.wait(10)
@@ -56,18 +56,18 @@ test "live ConPTY shell output reaches the terminal screen" {
 
 test "PowerShell pre-accept marker excludes the command and decodes OSC 7" {
     provide { pty.PtySys, std.os.Libc } {
-        let s = new(1, warped.config.WarpedConfig {}, "")
+        let s = new(1, vein.config.VeinConfig {}, "")
         s.is_powershell = true
         feed(mut s,"\x1b]7;file://host/D:/my%20project\x07\x1b]133;A\x07PS> \x1b]133;B\x07echo result\x1b]133;C\x07\r\nresult\r\n\x1b]133;D;0\x07",1)
         assert s.cwd.ends_with("D:/my project")
-        assert warped.blocks.extract_terminal_text(s.pane.term,s.blocks.blocks[0],true) == "result"
+        assert vein.blocks.extract_terminal_text(s.pane.term,s.blocks.blocks[0],true) == "result"
         close(move s)
     }
 }
 
 test "indexed and RGB styles survive alternate screen restoration" {
     provide { pty.PtySys, std.os.Libc } {
-        let s = new(1, warped.config.WarpedConfig {}, "")
+        let s = new(1, vein.config.VeinConfig {}, "")
         feed(mut s,"\x1b[38;5;196mA\x1b[38;2;10;200;50mB\x1b[0m\r\nprimary",1)
         assert s.pane.term.style_at(0,0).fg() == .Indexed(196)
         assert s.pane.term.style_at(0,1).fg() == .Rgb { r: 10, g: 200, b: 50 }
@@ -85,8 +85,8 @@ test "indexed and RGB styles survive alternate screen restoration" {
 
 test "configured cursor survives clearing and accepts runtime DECSCUSR" {
     provide { pty.PtySys, std.os.Libc } {
-        let cfg = warped.config.WarpedConfig {}
-        for shape in [warped.config.CursorKind.Block,.Beam,.Underline] {
+        let cfg = vein.config.VeinConfig {}
+        for shape in [vein.config.CursorKind.Block,.Beam,.Underline] {
             cfg.appearance.cursor = shape
             let expected: vt.CursorShape = match shape { .Beam => .Bar, .Block => .Block, .Underline => .Underline }
             for blink in [true,false] {
@@ -113,12 +113,12 @@ test "configured cursor survives clearing and accepts runtime DECSCUSR" {
 
 test "OSC titles and clipboard writes never permit clipboard readback" {
     provide { pty.PtySys, std.os.Libc } {
-        let s = new(1,warped.config.WarpedConfig {},"")
+        let s = new(1,vein.config.VeinConfig {},"")
         feed(mut s,"\x1b]0;WindowTitle\x07",1)
         assert s.title == "WindowTitle"
         feed(mut s,"\x1b]2;TabTitle\x07",2)
         assert s.title == "TabTitle"
-        for mode in [warped.config.Osc52Mode.WriteOnly,.Disabled] {
+        for mode in [vein.config.Osc52Mode.WriteOnly,.Disabled] {
             s.osc52_mode = mode
             s.clipboard = .None
             feed(mut s,"\x1b]52;c;aGk=\x07",3)
@@ -135,7 +135,7 @@ test "OSC titles and clipboard writes never permit clipboard readback" {
 
 test "Kitty progressive enhancement stack replace and difference" {
     provide { pty.PtySys, std.os.Libc } {
-        let s = new(1,warped.config.WarpedConfig {},"")
+        let s = new(1,vein.config.VeinConfig {},"")
         feed(mut s,"\x1b[>1u\x1b[?u\x1b[>4u\x1b[?u\x1b[>16u\x1b[?u\x1b[>9u\x1b[?u\x1b[<1u\x1b[?u\x1b[<2u\x1b[?u\x1b[<1u\x1b[?u",1)
         assert (s.captured.to_str() ?? "") == "\x1b[?1u\x1b[?4u\x1b[?16u\x1b[?9u\x1b[?16u\x1b[?1u\x1b[?0u"
         s.captured.clear()
@@ -147,7 +147,7 @@ test "Kitty progressive enhancement stack replace and difference" {
 
 test "DEC scrolling margins save restore and insert delete lines and characters" {
     provide { pty.PtySys, std.os.Libc } {
-        let s = new(1,warped.config.WarpedConfig {},"")
+        let s = new(1,vein.config.VeinConfig {},"")
         feed(mut s,"header\r\nA\r\nB\r\nC\r\nD\r\nfooter\x1b[2;5r\x1b[5;1H\n",1)
         let rows = ["header","B","C","D","","footer"]
         for i in 0..6 { assert s.pane.term.row_text(i).trim() == rows[i] }
@@ -166,7 +166,7 @@ test "DEC scrolling margins save restore and insert delete lines and characters"
 
 test "SGR attributes indexed and RGB foreground background reset" {
     provide { pty.PtySys, std.os.Libc } {
-        let s = new(1,warped.config.WarpedConfig {},"")
+        let s = new(1,vein.config.VeinConfig {},"")
         feed(mut s,"\x1b[1;3;4;7;9;38;5;196;48;5;25mA\x1b[38;2;11;22;33;48;2;44;55;66mB\x1b[0mC",1)
         let a = s.pane.term.style_at(0,0)
         assert a.attrs == (vt.ATTR_BOLD | vt.ATTR_ITALIC | vt.ATTR_REVERSE | vt.ATTR_STRIKE)
@@ -181,7 +181,7 @@ test "SGR attributes indexed and RGB foreground background reset" {
 
 test "focus reports and synchronized output publish only complete frames" {
     provide { pty.PtySys, std.os.Libc } {
-        let s = new(1,warped.config.WarpedConfig {},"")
+        let s = new(1,vein.config.VeinConfig {},"")
         feed(mut s,"\x1b[?1004hbefore",1)
         input(mut s,.Focus(true),2)
         input(mut s,.Focus(false),3)
@@ -198,7 +198,7 @@ test "focus reports and synchronized output publish only complete frames" {
 
 test "OSC 133 D parses negative exit codes and ignores trailing metadata" {
     provide { pty.PtySys, std.os.Libc } {
-        let s = new(1,warped.config.WarpedConfig {},"")
+        let s = new(1,vein.config.VeinConfig {},"")
         feed(mut s,"\x1b]133;A\x07$ \x1b]133;B\x07neg\r\n\x1b]133;C\x07out\r\n\x1b]133;D;-1\x07",1)
         feed(mut s,"\x1b]133;A\x07$ \x1b]133;B\x07meta\r\n\x1b]133;C\x07ok\r\n\x1b]133;D;0;aid=1234\x07",2)
         feed(mut s,"\x1b]133;A\x07$ \x1b]133;B\x07negmeta\r\n\x1b]133;C\x07x\r\n\x1b]133;D;-128;cmd=foo\x1b\\",3)
@@ -217,10 +217,10 @@ test "OSC 133 D parses negative exit codes and ignores trailing metadata" {
 
 test "light theme uses 7.0 min_contrast while dark theme uses 4.5" {
     provide { pty.PtySys, std.os.Libc } {
-        let dark = new(1, warped.config.WarpedConfig {}, "")
+        let dark = new(1, vein.config.VeinConfig {}, "")
         assert dark.pane.min_contrast == 4.5
         close(move dark)
-        let cfg = warped.config.WarpedConfig {}
+        let cfg = vein.config.VeinConfig {}
         cfg.appearance.theme = .Light
         let light = new(1, cfg, "")
         assert light.pane.min_contrast == 7.0
@@ -230,7 +230,7 @@ test "light theme uses 7.0 min_contrast while dark theme uses 4.5" {
 
 test "clear_blocks sends Ctrl+L only at idle prompt outside alt screen" {
     provide { pty.PtySys, std.os.Libc } {
-        let s = new(1, warped.config.WarpedConfig {}, "")
+        let s = new(1, vein.config.VeinConfig {}, "")
         clear_blocks(mut s, 1)
         assert s.captured.view_of() == [12u8]
         s.captured.clear()
@@ -259,14 +259,14 @@ test "clear_blocks sends Ctrl+L only at idle prompt outside alt screen" {
 
 test "scrollback eviction shifts and clears find block_range and recomputes matches" {
     provide { pty.PtySys, std.os.Libc } {
-        let s = new(1, warped.config.WarpedConfig {}, "")
+        let s = new(1, vein.config.VeinConfig {}, "")
         let initial = ""
         for i in 0..20 { initial.push("row$i\r\n") }
         feed(mut s, initial, 1)
         s.find.open = true
-        warped.find.set_query(mut s.find, "row15")
+        vein.find.set_query(mut s.find, "row15")
         s.find.block_range = .Some((10, 18))
-        warped.find.search_terminal(mut s.find, s.pane.term)
+        vein.find.search_terminal(mut s.find, s.pane.term)
         assert s.find.matches.len() == 1
         assert s.find.matches[0].abs_row == 15
 
@@ -290,7 +290,7 @@ test "scrollback eviction shifts and clears find block_range and recomputes matc
 
 test "VT/xterm conformance: cursor movement, erase, scroll, tabs, DECOM, DECAWM, DECSTR, DSR, DA1" {
     provide { pty.PtySys, std.os.Libc } {
-        let s = new(1, warped.config.WarpedConfig {}, "")
+        let s = new(1, vein.config.VeinConfig {}, "")
         // Cursor positioning (CUP, CUU/CUD/CUF/CUB, CNL/CPL, CHA, VPA, HVP)
         feed(mut s, "\x1b[3;5HX\x1b[2AY\x1b[1BZ\x1b[2CW\x1b[5DV", 1)
         assert s.pane.term.row_text(2).trim() == "X"

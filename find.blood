@@ -1,4 +1,4 @@
-namespace warped.find
+namespace vein.find
 
 @derive(Copy, Eq)
 pub struct FindMatch {
@@ -566,10 +566,10 @@ priv fn scan(mut hits: Vec<FindMatch>, row: u64, line: str, pattern: Pattern, me
             }
         },
     }
-    let cursor = warped.selection.CellCursor {}
+    let cursor = vein.selection.CellCursor {}
     for i in first..hits.len() {
         let hit = hits[i]
-        let span = warped.selection.columns(mut cursor, line, hit.start_col, hit.end_col, method)
+        let span = vein.selection.columns(mut cursor, line, hit.start_col, hit.end_col, method)
         hits[i] = FindMatch { abs_row: row, start_col: span.0, end_col: span.1 }
     }
     for i in 0..((hits.len() - first) / 2) {

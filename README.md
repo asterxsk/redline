@@ -6,11 +6,11 @@ Vein implements concrete terminal features only — tabs, recursive split panes,
 
 ## Features
 
-- **Native Performance:** Built in Blood `0.0.26` with Direct3D 12 + DirectWrite rendering and native Windows ConPTY (`pwsh`, `powershell.exe`, `cmd.exe`).
-- **Tabs & Split Panes:** Multi-tab bar with overflow scrolling and chevrons, recursive horizontal/vertical splits, draggable split dividers, maximize/restore pane (`[MAX]`), inactive pane dimming, and synchronized tab input (`[SYNC]`).
-- **Command Blocks:** Automatic PowerShell OSC 133 prompt/command/output tracking (plus Enter-key fallback blocks for unmarked shells like `cmd.exe`), block selection, scrolling, block-scoped Find, and direct output copy.
-- **Pane- & Block-Scoped Find:** Bottom-up incremental literal (Unicode case-folding) and regex search, match counter, narrow-pane responsive two-row bar, undo history, and keyboard/mouse query editing while keeping global workspace shortcuts active.
-- **Modern Terminal Emulation:** 256-color and 24-bit truecolor, Unicode/CJK wide characters and grapheme clusters, Nerd Font glyph support, `DECSCUSR` cursor shapes & blink, alternate screen (`?1049h/l`) with primary buffer restoration, bracketed paste (`?2004h/l`), Kitty keyboard protocol progressive enhancement, and SGR mouse reporting with `Shift` bypass.
+- **Native Performance & Custom Chrome:** Built in Blood `0.0.26` with Direct3D 12 + DirectWrite rendering, native Windows ConPTY (`pwsh`, `powershell.exe`, `cmd.exe`), frameless Windows 11 chrome with custom Segoe Fluent window controls, and zero console window flash (`SUBSYSTEM:WINDOWS`).
+- **Tabs, Split Panes & Files Sidebar:** Flat bordered multi-tab bar with overflow chevrons, recursive horizontal/vertical splits with minimal pane headers and active corner indicator, draggable split dividers, pane maximize/restore and synchronized input tab indicators, collapsible local files sidebar (`Ctrl+Shift+B`), and bottom context chips (CWD, Git status, clock).
+- **Segmented Command Blocks:** Visually separated command blocks with vertical padding and crisp dividers, automatic PowerShell OSC 133 tracking (plus Enter-key fallback for unmarked shells like `cmd.exe`), `clear` preserved in its own block, failed-command left error bar and tint, hover metadata with one-click Copy, block selection, scrolling, block-scoped Find, and direct output copy.
+- **Pane- & Block-Scoped Find:** Floating top-right incremental literal (Unicode case-folding) and regex search, match counter, clean `Block` scope pill, undo history, and keyboard/mouse query editing while keeping global workspace shortcuts active.
+- **Modern Terminal Emulation:** 256-color and 24-bit truecolor, Unicode wide characters and grapheme clusters, Nerd Font glyph support, `DECSCUSR` cursor shapes & blink, alternate screen (`?1049h/l`) with primary buffer restoration, bracketed paste (`?2004h/l`), Kitty keyboard protocol progressive enhancement, and SGR mouse reporting with `Shift` bypass.
 - **OSC Protocols & Links:** OSC 0/2 tab and OS window titles, OSC 7 working directory tracking, OSC 8 hyperlinks, write-only OSC 52 clipboard (read queries rejected by default), hover preview pill, and `Ctrl+Click` for URLs and absolute/relative file paths.
 - **Themes & Configuration:** Built-in Dark and Light themes with WCAG AA/AAA contrast enforcement and persistent TOML configuration (`%LOCALAPPDATA%\vein\config\settings.toml` on Windows; `$XDG_CONFIG_HOME/vein/settings.toml` or `~/.config/vein/settings.toml` on Unix).
 
@@ -31,6 +31,7 @@ Vein implements concrete terminal features only — tabs, recursive split panes,
 | | `Ctrl+Alt+Arrow` | Spatial pane focus |
 | | `Ctrl+Shift+Enter` | Maximize / restore active pane |
 | | `Ctrl+Alt+I` | Toggle synchronized input across tab panes |
+| | `Ctrl+Shift+B` | Toggle files sidebar |
 | **Find** | `Ctrl+Shift+F` | Open Find (block-scoped when a block is selected) |
 | | `Alt+C` / `Alt+R` | Toggle case sensitivity / regex |
 | | `Enter` / `Shift+Enter` | Next / previous match |
@@ -57,6 +58,7 @@ vein.exe [OPTIONS]
   --cwd <DIR>             Start shell in the specified working directory
   --shell <PATH|NAME>     Override the shell executable (e.g. pwsh, cmd.exe)
   --theme <dark|light>    Override theme for this session without modifying settings.toml
+  --sidebar               Open with the files sidebar expanded
   --position <X,Y>        Initial window position in pixels
   --startup-bench         Print time-to-first-frame in milliseconds
   --bench-exit            Exit immediately after first frame (used with --startup-bench)

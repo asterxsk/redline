@@ -1,4 +1,4 @@
-namespace warped.find
+namespace vein.find
 
 test "Find starts at the newest occurrence and wraps in both directions" {
     let s = FindState.new()
@@ -83,11 +83,11 @@ test "Find reads real VT history and screen" {
 
 test "find spans use display columns even inside graphemes" {
     let s = FindState.new()
-    s.query = "日本"
-    search_lines(mut s, ["日本語"], 0)
+    s.query = "🚀🚀"
+    search_lines(mut s, ["🚀🚀🚀"], 0)
     assert matches_on_row(s, 0)[0] == (0, 4, true)
     s.query = "ok"
-    search_lines(mut s, ["日本 ok"], 0)
+    search_lines(mut s, ["🚀🚀 ok"], 0)
     assert matches_on_row(s, 0)[0] == (5, 7, true)
     s.query = "e\u{0301}x"
     search_lines(mut s, ["e\u{0301}x"], 0)
@@ -367,8 +367,8 @@ test "find_view_window horizontally scrolls long ASCII and CJK queries to keep c
     // Moving caret back within visible cols resets scroll window to 0.
     assert find_view_window(ascii, 8, 72.0, 7.2) == (0u64, 0u64)
     // Wide CJK chars (2 cols each): caret_col=12, visible_cols=5 -> target_col=7 rounds to grapheme boundary col=8, byte=12.
-    let cjk = "日本語日本語"
-    let w2 = find_view_window(cjk, cjk.len(), 36.0, 7.2)
-    assert w2 == (12u64, 8u64)
-    assert cjk[w2.0..cjk.len()] == "本語"
+    let rockets = "🚀🚀🚀🚀🚀🚀"
+    let w2 = find_view_window(rockets, rockets.len(), 36.0, 7.2)
+    assert w2 == (16u64, 8u64)
+    assert rockets[w2.0..rockets.len()] == "🚀🚀"
 }

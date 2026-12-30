@@ -1,13 +1,13 @@
-namespace warped.blocks
+namespace vein.blocks
 
 @derive(Eq)
 pub struct Block {
     id: u64, prompt_row: u64, command_row: Option<u64>, output_start_row: Option<u64>,
-    end_row: Option<u64>, exit_code: Option<i32>, bookmarked: bool
+    end_row: Option<u64>, exit_code: Option<i32>, bookmarked: bool, timestamp: str = ""
 }
 
 pub struct BlockTracker {
-    blocks: Vec<Block>, selected: Option<u64>, marked_osc133: bool, at_prompt: bool, next_id: u64
+    blocks: Vec<Block>, selected: Option<u64>, marked_osc133: bool, at_prompt: bool, next_id: u64, clock: str = "00:00"
 }
 
 pub fn BlockTracker.new() -> BlockTracker {
@@ -55,6 +55,7 @@ pub fn on_command_exec(mut t: BlockTracker, abs_row: u64) {
     t.at_prompt = false
     ensure_open(mut t, abs_row)
     let i = t.blocks.len() - 1
+    t.blocks[i].timestamp = t.clock.clone()
     t.blocks[i].output_start_row = .Some(abs_row)
 }
 
@@ -73,6 +74,7 @@ pub fn on_enter_fallback(mut t: BlockTracker, abs_row: u64) {
     if t.marked_osc133 { return }
     start(mut t, abs_row)
     let i = t.blocks.len() - 1
+    t.blocks[i].timestamp = t.clock.clone()
     if abs_row < std.u64.MAX { t.blocks[i].output_start_row = .Some(abs_row + 1) }
     t.at_prompt = false
 }
@@ -169,12 +171,16 @@ pub fn scroll_target_for_selected_bottom(t: BlockTracker, total_rows: u64, viewp
     .Some(if offset > limit { limit } else { offset })
 }
 
-pub fn boundaries_in_range(t: BlockTracker, first_abs: u64, count: u64) -> Vec<u64> {
-    let rows = Vec.new<u64>()
-    for b in t.blocks {
-        if b.prompt_row >= first_abs && b.prompt_row - first_abs < count { rows.push(b.prompt_row) }
+pub fn boundaries_in_range(t: BlockTracker, first_abs: u64, count: u64) -> (u64,u64) {
+    let lo = 0u64
+    let hi = t.blocks.len()
+    while lo < hi {
+        let mid = lo+(hi-lo)/2
+        if t.blocks[mid].prompt_row < first_abs { lo = mid+1 } else { hi = mid }
     }
-    rows
+    let end = lo
+    while end < t.blocks.len() && t.blocks[end].prompt_row-first_abs < count { end += 1 }
+    (lo,end)
 }
 
 priv fn first_row(block: Block, output_only: bool) -> Option<u64> {

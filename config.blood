@@ -1,4 +1,4 @@
-namespace warped.config
+namespace vein.config
 
 @derive(Copy, Eq, Show)
 pub enum ThemeKind { Dark, Light }
@@ -40,7 +40,7 @@ pub struct TerminalConfig {
 }
 
 @derive(Eq, Show)
-pub struct WarpedConfig {
+pub struct VeinConfig {
     appearance: AppearanceConfig = AppearanceConfig {},
     window: WindowConfig = WindowConfig {},
     terminal: TerminalConfig = TerminalConfig {},
@@ -65,8 +65,8 @@ priv fn number(table: toml.Value, key: str, fallback: f32) -> f32 {
     fallback
 }
 
-pub fn parse_toml(text: str) -> WarpedConfig {
-    let cfg = WarpedConfig {}
+pub fn parse_toml(text: str) -> VeinConfig {
+    let cfg = VeinConfig {}
     let root = try { toml.parse(text)? } catch { toml.Error { .. } => return cfg }
     if root.get_table("appearance") is .Some(t) {
         if t.get_str("theme") is .Some(value) {
@@ -107,7 +107,7 @@ pub fn parse_toml(text: str) -> WarpedConfig {
     cfg
 }
 
-pub fn to_toml(cfg: WarpedConfig) -> str {
+pub fn to_toml(cfg: VeinConfig) -> str {
     let out = ""
     out.push("[appearance]\n")
     let theme = match cfg.appearance.theme { .Dark => "dark", .Light => "light" }
@@ -152,16 +152,16 @@ pub fn default_config_path() -> Option<str> needs { std.sys.Env } {
     .None
 }
 
-priv fn load_path(path: str) -> WarpedConfig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.NotFound } {
+priv fn load_path(path: str) -> VeinConfig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.NotFound } {
     if std.sys.Fs.exists(path)? { return parse_toml(std.sys.Fs.read_text(path)?) }
-    let cfg = WarpedConfig {}
+    let cfg = VeinConfig {}
     let dir = std.path.parent_in(std.path.host_flavor(),path)?
     if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
     std.sys.write_text(path, to_toml(cfg))?
     cfg
 }
 
-pub fn save_at(path: str, cfg: WarpedConfig) -> bool needs { std.sys.Fs } {
+pub fn save_at(path: str, cfg: VeinConfig) -> bool needs { std.sys.Fs } {
     try {
         let dir = std.path.parent_in(std.path.host_flavor(), path)?
         if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
@@ -253,17 +253,17 @@ pub fn validate_shell(shell: str) -> Option<str> needs { std.sys.Fs, std.sys.Env
     .Some("--shell executable not found on PATH: '$trimmed'")
 }
 
-pub fn load_or_create_at(path: str) -> WarpedConfig needs { std.sys.Fs } {
+pub fn load_or_create_at(path: str) -> VeinConfig needs { std.sys.Fs } {
     try { load_path(path)? } catch {
-        std.sys.IoError { .. } => WarpedConfig {},
-        std.Malformed { .. } => WarpedConfig {},
-        std.NotFound { .. } => WarpedConfig {},
+        std.sys.IoError { .. } => VeinConfig {},
+        std.Malformed { .. } => VeinConfig {},
+        std.NotFound { .. } => VeinConfig {},
     }
 }
 
-pub fn load_or_create() -> WarpedConfig needs { std.sys.Env, std.sys.Fs } {
+pub fn load_or_create() -> VeinConfig needs { std.sys.Env, std.sys.Fs } {
     if default_config_path() is .Some(path) { return load_or_create_at(path) }
-    WarpedConfig {}
+    VeinConfig {}
 }
 
 @derive(Eq, Show)
@@ -271,6 +271,7 @@ pub struct CliArgs {
     theme: Option<ThemeKind> = .None,
     cwd: Option<str> = .None,
     shell: Option<str> = .None,
+    sidebar: bool = false,
     startup_bench: bool = false,
     position: Option<(f32, f32)> = .None,
     warnings: Vec<str> = [],
@@ -333,6 +334,7 @@ pub fn parse_cli_args(args: [str]) -> CliArgs {
     while i < args.len() {
         let arg = args[i]
         i = i + 1
+        if arg == "--sidebar" { cli.sidebar = true; continue }
         if arg == "--startup-bench" { cli.startup_bench = true; continue }
         if arg == "--verify-script" || arg == "--bench-exit" { continue }
         if arg.starts_with("--") {

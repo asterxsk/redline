@@ -1,14 +1,20 @@
-namespace warped.theme
+namespace vein.theme
 
-pub struct WarpTheme {
+pub struct VeinTheme {
     bg: ui.Color,
-    surface: ui.Color,
-    surface_hover: ui.Color,
-    border: ui.Color,
+    surface_1: ui.Color,
+    surface_2: ui.Color,
+    surface_3: ui.Color,
+    fg_overlay_4: ui.Color,
+    fg_overlay_5: ui.Color,
+    text_main: ui.Color,
+    text_sub: ui.Color,
+    outline: ui.Color, sync_color: ui.Color, error: ui.Color, wash: ui.Color, toast: ui.Color, inactive: ui.Color,
+    split_border: ui.Color,
+    close_hover_bg: ui.Color,
+    close_hover_fg: ui.Color,
     text: ui.Color,
-    subtext: ui.Color,
     accent: ui.Color,
-    active_border: ui.Color,
     divider_hover: ui.Color,
     selection_bg: ui.Color,
     find_match_bg: ui.Color,
@@ -16,7 +22,6 @@ pub struct WarpTheme {
     block_divider: ui.Color,
     block_selected_bg: ui.Color,
     dim_overlay: ui.Color,
-    badge_bg: ui.Color,
 }
 
 priv fn rgb(hex: u32) -> vt.Rgb {
@@ -24,7 +29,7 @@ priv fn rgb(hex: u32) -> vt.Rgb {
     vt.Rgb.new(bytes[0], bytes[1], bytes[2])
 }
 
-pub fn terminal_theme(kind: warped.config.ThemeKind) -> ui.terminal.Theme {
+pub fn terminal_theme(kind: vein.config.ThemeKind) -> ui.terminal.Theme {
     let dark = kind == .Dark
     let bg = if dark { rgb(0x050505) } else { rgb(0xFFFFFF) }
     let fg = if dark { rgb(0xFFFFFF) } else { rgb(0x111111) }
@@ -53,7 +58,7 @@ pub fn terminal_theme(kind: warped.config.ThemeKind) -> ui.terminal.Theme {
     }
 }
 
-pub fn palette(kind: warped.config.ThemeKind) -> vt.Palette {
+pub fn palette(kind: vein.config.ThemeKind) -> vt.Palette {
     let theme = terminal_theme(kind)
     vt.Palette {
         base_ansi: theme.ansi, base_fg: theme.fg, base_bg: theme.bg, base_cursor: theme.cursor,
@@ -62,26 +67,36 @@ pub fn palette(kind: warped.config.ThemeKind) -> vt.Palette {
     }
 }
 
-pub fn WarpTheme.for_kind(kind: warped.config.ThemeKind) -> WarpTheme {
+pub fn VeinTheme.for_kind(kind: vein.config.ThemeKind) -> VeinTheme {
     let theme = terminal_theme(kind)
     let bg = ui.terminal.srgb_to_ui(theme.bg, 1.0)
     let text = ui.terminal.srgb_to_ui(theme.fg, 1.0)
     let accent = ui.terminal.srgb_to_ui(theme.link_color, 1.0)
     let sel_ui = ui.terminal.srgb_to_ui(theme.selection_bg, 1.0)
-    WarpTheme {
+    VeinTheme {
         bg, text, accent,
-        active_border: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x00C2FF } else { 0x006B8F }), 1.0),
         divider_hover: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x8A94A6 } else { 0x647084 }), 1.0),
-        surface: bg.mix_srgb(text, 0.06),
-        surface_hover: bg.mix_srgb(text, 0.12),
-        border: bg.mix_srgb(text, 0.18),
-        subtext: bg.mix_srgb(text, 0.65),
+        surface_1: bg.mix_srgb(text, 0.05),
+        surface_2: bg.mix_srgb(text, 0.10),
+        surface_3: bg.mix_srgb(text, 0.15),
+        fg_overlay_4: bg.mix_srgb(text, 0.20),
+        fg_overlay_5: bg.mix_srgb(text, if kind == .Dark { 0.40 } else { 0.66 }),
+        text_main: bg.mix_srgb(text, 0.90),
+        text_sub: bg.mix_srgb(text, if kind == .Dark { 0.60 } else { 0.76 }),
+        sync_color: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x4A93FF } else { 0x006B8F }), 1.0),
+        error: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0xFF8272 } else { 0xC92A2A }), 1.0),
+        wash: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x1E1110 } else { 0xFCEAEA }), 1.0),
+        toast: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x2A2A2A } else { 0xF3F3F3 }), 1.0),
+        inactive: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x1E1E1E } else { 0xF3F3F3 }), 1.0),
+        outline: bg.mix_srgb(text, 0.10),
+        split_border: bg.mix_srgb(text, 0.15),
+        close_hover_bg: ui.terminal.srgb_to_ui(rgb(0xE81120), 1.0),
+        close_hover_fg: ui.terminal.srgb_to_ui(rgb(0xFFFFFF), 1.0),
         selection_bg: sel_ui.with_alpha(theme.selection_alpha),
         find_match_bg: ui.terminal.srgb_to_ui(theme.match_bg, if kind == .Dark { 0.18 } else { 0.18 }),
         find_active_bg: ui.terminal.srgb_to_ui(theme.active_match_bg, if kind == .Dark { 0.30 } else { 0.22 }),
-        block_divider: text.with_alpha(if kind == .Dark { 0.14 } else { 0.22 }),
+        block_divider: bg.mix_srgb(text, if kind == .Dark { 0.10 } else { 0.16 }),
         block_selected_bg: accent.with_alpha(0.12),
-        dim_overlay: if kind == .Dark { bg.with_alpha(0.41) } else { text.with_alpha(0.10) },
-        badge_bg: bg.mix_srgb(sel_ui, 0.20),
+        dim_overlay: if kind == .Dark { bg.with_alpha(0.35) } else { text.with_alpha(0.08) },
     }
 }

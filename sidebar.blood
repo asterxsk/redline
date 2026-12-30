@@ -1,0 +1,98 @@
+namespace vein.sidebar
+
+@derive(Eq, Show)
+pub struct Entry {
+    pub path: str,
+    pub display_name: str,
+    pub depth: u64,
+    pub is_dir: bool,
+    pub expanded: bool,
+}
+
+pub struct FileTree {
+    pub entries: Vec<Entry>,
+    pub scroll_offset: f32 = 0.0,
+}
+
+pub fn FileTree.empty() -> FileTree {
+    FileTree { entries: [] }
+}
+
+priv fn children(dir: str, depth: u64) -> Vec<Entry> needs { std.sys.Fs } {
+    let items = std.sys.Fs.list(dir) ?? []
+    let rows: Vec<Entry> = []
+    for item in items {
+        rows.push(Entry {
+            path: std.path.join(dir, item.name),
+            display_name: item.name.clone(),
+            depth: depth,
+            is_dir: item.kind == .Dir,
+            expanded: false,
+        })
+    }
+    rows.sort_by_key(sort_key)
+    rows
+}
+
+priv fn sort_key(row: Entry) -> str {
+    let prefix = if row.is_dir { "0" } else { "1" }
+    "${prefix}${row.display_name.lower()}"
+}
+
+pub fn FileTree.open(dir: str) -> FileTree needs { std.sys.Fs } {
+    let normalized = dir.replace("\\","/")
+    let t = FileTree.empty()
+    t.entries.push(Entry {
+        path: normalized.clone(),
+        display_name: std.path.file_name(normalized) ?? dir.clone(),
+        depth: 0,
+        is_dir: true,
+        expanded: true,
+    })
+    t.entries.append_move(children(normalized, 1))
+    t
+}
+
+pub fn FileTree.root(t: FileTree) -> Option<str> {
+    if t.entries.is_empty() { return .None }
+    .Some(t.entries[0].path.clone())
+}
+
+pub fn FileTree.parent_dir(t: FileTree) -> Option<str> {
+    if t.root() is .Some(root) {
+        let parent = try { std.path.parent(root)? } catch { std.NotFound { .. } => return .None }
+        if parent != root { return .Some(parent) }
+    }
+    .None
+}
+
+pub fn FileTree.click(mut t: FileTree, idx: u64) -> Option<str> needs { std.sys.Fs } {
+    if idx >= t.entries.len() { return .None }
+    let row = t.entries[idx].clone()
+    if !row.is_dir { return .Some(row.path) }
+    t.entries[idx].expanded = !row.expanded
+    let end = idx + 1
+    let added: Vec<Entry> = []
+    if row.expanded {
+        while end < t.entries.len() && t.entries[end].depth > row.depth { end += 1 }
+    } else {
+        added = children(row.path, row.depth + 1)
+    }
+    while end < t.entries.len() {
+        added.push(t.entries[end].clone())
+        end += 1
+    }
+    t.entries.truncate(idx + 1)
+    t.entries.append_move(added)
+    .None
+}
+
+pub fn FileTree.scroll_by(mut t: FileTree, delta_y: f32, viewport_h: f32, row_h: f32) {
+    let count = if t.entries.is_empty() { 0u64 } else { t.entries.len() - 1 }
+    let max_scroll = (count.to_f32() * row_h + 12.0 - viewport_h).max(0.0)
+    t.scroll_offset = (t.scroll_offset + delta_y).max(0.0).min(max_scroll)
+}
+
+pub fn format_paste_path(path: str) -> str {
+    if path.contains(" ") { "\"${path}\" " } else { "${path} " }
+}

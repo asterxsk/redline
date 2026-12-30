@@ -1,0 +1,68 @@
+namespace vein.git
+
+test "branch labels omit zero counters and preserve indicator order" {
+    let info = GitInfo { repo_root: "/", branch: "main" }
+    assert label(info) == "main"
+    info.dirty = 2
+    assert label(info) == "main ●2"
+    info.ahead = 1
+    assert label(info) == "main ●2 ↑1"
+    info.behind = 3
+    assert label(info) == "main ●2 ↑1 ↓3"
+}
+
+test "HEAD preserves branch paths and abbreviates detached refs" {
+    assert parse_head("ref: refs/heads/feature/foo\r\n") == "feature/foo"
+    assert parse_head("ref: refs/tags/v1") == "v1"
+    assert parse_head("  abc123456789\n") == "abc1234"
+    assert parse_head("abc") == "abc"
+}
+
+test "porcelain counts changed files and tracking divergence" {
+    let text = "## main...origin/main [ahead 1, behind 2]\r\n M a\r\n?? b\r\n"
+    assert parse_porcelain(text, "/repo", "old") == GitInfo {
+        repo_root: "/repo", branch: "main", dirty: 2, ahead: 1, behind: 2,
+    }
+}
+
+test "porcelain handles unborn and detached branches and missing headers" {
+    assert parse_porcelain("## No commits yet on dev\n", "/", "old").branch == "dev"
+    assert parse_porcelain("## HEAD (no branch)\n", "/", "abc1234").branch == "abc1234"
+    assert label(parse_porcelain(" M a\n\n?? b", "/", "dev")) == "dev ●2"
+    assert label(parse_porcelain("## dev [ahead ?, behind 5]", "/", "old")) == "dev ↓5"
+}
+
+test "branch discovery walks parents and falls back when git is unavailable" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        let repo = "/repo"
+        let marker = std.path.join(repo, ".git")
+        std.sys.Fs.make_dir_all(marker)?
+        std.sys.write_text(std.path.join(marker, "HEAD"), "ref: refs/heads/main\n")?
+        assert fast_git_branch(std.path.join(repo, "src")) == .Some((repo.clone(), "main"))
+        assert query_git_status(repo) == .Some(GitInfo { repo_root: repo, branch: "main" })
+        assert fast_git_branch("/other") is .None
+    }
+}
+
+test "relative worktree pointers resolve against their owning folder" {
+    provide { std.sys.MemFs } {
+        let repo = "/work"
+        let meta = std.path.join(repo, "meta")
+        std.sys.Fs.make_dir_all(meta)?
+        std.sys.write_text(std.path.join(meta, "HEAD"), "deadbeef")?
+        std.sys.write_text(std.path.join(repo, ".git"), "gitdir: meta\n")?
+        assert fast_git_branch(repo) == .Some((repo.clone(), "deadbee"))
+        std.sys.write_text(std.path.join(repo, ".git"), "invalid")?
+        assert fast_git_branch(repo) is .None
+    }
+}
+
+test "clock and chip text match Vein at Unicode and length boundaries" {
+    assert format_hhmm(0, 7) == "00:07"
+    assert format_hhmm(23, 59) == "23:59"
+    assert truncate_from_beginning("aβ🚀é", 3) == "…🚀é"
+    assert truncate_from_beginning("abc", 3) == "abc"
+    assert truncate_from_beginning("abc", 1) == "…"
+    assert truncate_from_beginning("abc", 0) == "…"
+    assert truncate_from_beginning("", 0) == ""
+}

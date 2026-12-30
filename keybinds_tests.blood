@@ -1,4 +1,4 @@
-namespace warped.keybinds
+namespace vein.keybinds
 
 test "ctrl shortcuts" {
     let mods = vt.KeyMods { ctrl: true }

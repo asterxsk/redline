@@ -1,14 +1,14 @@
-namespace warped.theme
+namespace vein.theme
 
 priv fn packed(c: vt.Rgb) -> u32 {
     c.r.to_u32() * 65536u32 + c.g.to_u32() * 256u32 + c.b.to_u32()
 }
 
-test "Warp Dark colors" {
-    let kind = warped.config.ThemeKind.Dark
+test "Vein Dark colors" {
+    let kind = vein.config.ThemeKind.Dark
     let t = terminal_theme(kind)
     let p = palette(kind)
-    let colors = WarpTheme.for_kind(kind)
+    let colors = VeinTheme.for_kind(kind)
     assert packed(t.bg) == 0x050505
     assert packed(t.fg) == 0xFFFFFF
     assert packed(t.link_color) == 0x19AAD8
@@ -29,11 +29,11 @@ test "Warp Dark colors" {
     }
 }
 
-test "Warp Light colors" {
-    let kind = warped.config.ThemeKind.Light
+test "Vein Light colors" {
+    let kind = vein.config.ThemeKind.Light
     let t = terminal_theme(kind)
     let p = palette(kind)
-    let colors = WarpTheme.for_kind(kind)
+    let colors = VeinTheme.for_kind(kind)
     assert packed(t.bg) == 0xFFFFFF
     assert packed(t.fg) == 0x111111
     assert packed(t.link_color) == 0x006B8F
@@ -43,7 +43,7 @@ test "Warp Light colors" {
     assert colors.bg.r == ui.terminal.srgb_to_ui(t.bg, 1.0).r
     let deep_teal = ui.terminal.srgb_to_ui(rgb(0x006B8F), 1.0)
     assert colors.accent.r == deep_teal.r && colors.accent.g == deep_teal.g && colors.accent.b == deep_teal.b
-    assert colors.active_border.r == deep_teal.r && colors.active_border.g == deep_teal.g && colors.active_border.b == deep_teal.b
+    assert colors.accent.r == deep_teal.r && colors.accent.g == deep_teal.g && colors.accent.b == deep_teal.b
     assert p.base_fg == t.fg && p.base_bg == t.bg && p.base_cursor == t.cursor
     let expected: [u32; 16] = [
             0x212121, 0xC30771, 0x10A778, 0xA89C14,
@@ -58,7 +58,7 @@ test "Warp Light colors" {
 }
 
 test "min_contrast enforces WCAG AA legibility for Light and Dark palettes" {
-    for kind in [warped.config.ThemeKind.Light, warped.config.ThemeKind.Dark] {
+    for kind in [vein.config.ThemeKind.Light, vein.config.ThemeKind.Dark] {
         let t = terminal_theme(kind)
         let adjusted_fg = ui.terminal.ensure_min_contrast(t.fg, t.bg, 4.5)
         assert ui.terminal.srgb_contrast_ratio(adjusted_fg, t.bg) >= 4.5
@@ -78,7 +78,7 @@ test "min_contrast enforces WCAG AA legibility for Light and Dark palettes" {
         let aaa = ui.terminal.ensure_min_contrast(light.ansi[i], light.bg, 7.0)
         assert ui.terminal.srgb_contrast_ratio(aaa, light.bg) >= 7.0
     }
-    let dark_ui = WarpTheme.for_kind(.Dark)
+    let dark_ui = VeinTheme.for_kind(.Dark)
     assert dark_ui.dim_overlay.a >= 0.30
     assert dark_ui.find_active_bg.a > dark_ui.find_match_bg.a
     assert dark_ui.find_active_bg.r > dark_ui.find_match_bg.r
@@ -88,16 +88,16 @@ test "Light theme UI chrome accent meets WCAG AA contrast on bg, surface, and ba
     let accent = rgb(0x006B8F)
     let bg = rgb(0xFFFFFF)
     let surface = rgb(0xF0F0F0)
-    let badge_bg = rgb(0xCCF3FF)
+    let badge_bg = rgb(0xF3F3F3)
     assert ui.terminal.srgb_contrast_ratio(accent, bg) >= 4.5
     assert ui.terminal.srgb_contrast_ratio(accent, surface) >= 4.5
     assert ui.terminal.srgb_contrast_ratio(accent, badge_bg) >= 4.5
-    let colors = WarpTheme.for_kind(.Light)
+    let colors = VeinTheme.for_kind(.Light)
     let expected_accent = ui.terminal.srgb_to_ui(accent, 1.0)
-    let expected_badge_bg = colors.bg.mix_srgb(ui.terminal.srgb_to_ui(rgb(0x00C2FF), 1.0), 0.20)
+    let expected_badge_bg = colors.bg.mix_srgb(colors.text, 0.05)
     assert colors.accent.r == expected_accent.r && colors.accent.g == expected_accent.g && colors.accent.b == expected_accent.b
-    assert colors.active_border.r == expected_accent.r && colors.active_border.g == expected_accent.g && colors.active_border.b == expected_accent.b
-    assert colors.badge_bg.r == expected_badge_bg.r && colors.badge_bg.g == expected_badge_bg.g && colors.badge_bg.b == expected_badge_bg.b
+    assert colors.accent.r == expected_accent.r && colors.accent.g == expected_accent.g && colors.accent.b == expected_accent.b
+    assert colors.surface_1.r == expected_badge_bg.r && colors.surface_1.g == expected_badge_bg.g && colors.surface_1.b == expected_badge_bg.b
     let light_t = terminal_theme(.Light)
     assert packed(light_t.link_color) == 0x006B8F
     assert ui.terminal.srgb_contrast_ratio(light_t.link_color, light_t.bg) >= 4.5
@@ -113,9 +113,9 @@ priv fn blend_srgb(base: vt.Rgb, over: vt.Rgb, alpha: f32) -> vt.Rgb {
 }
 
 test "Dark and Light terminal text keeps WCAG AA contrast after inactive dim and Find overlays" {
-    for kind in [warped.config.ThemeKind.Dark, warped.config.ThemeKind.Light] {
+    for kind in [vein.config.ThemeKind.Dark, vein.config.ThemeKind.Light] {
         let t = terminal_theme(kind)
-        let colors = WarpTheme.for_kind(kind)
+        let colors = VeinTheme.for_kind(kind)
         let dim_over = if kind == .Dark { t.bg } else { t.fg }
         let dim_fg = blend_srgb(t.fg, dim_over, colors.dim_overlay.a)
         let dim_bg = blend_srgb(t.bg, dim_over, colors.dim_overlay.a)
@@ -126,5 +126,19 @@ test "Dark and Light terminal text keeps WCAG AA contrast after inactive dim and
         let hit_fg = blend_srgb(t.fg, t.match_bg, colors.find_match_bg.a)
         let hit_bg = blend_srgb(t.bg, t.match_bg, colors.find_match_bg.a)
         assert ui.terminal.srgb_contrast_ratio(hit_fg, hit_bg) >= 7.0
+    }
+}
+
+test "Vein chrome overlay steps and inactive dim" {
+    for kind in [vein.config.ThemeKind.Dark,vein.config.ThemeKind.Light] {
+        let t = VeinTheme.for_kind(kind)
+        assert t.surface_1 == t.bg.mix_srgb(t.text,0.05)
+        assert t.surface_2 == t.outline && t.outline == t.bg.mix_srgb(t.text,0.10)
+        assert t.surface_3 == t.split_border && t.split_border == t.bg.mix_srgb(t.text,0.15)
+        assert t.fg_overlay_4 == t.bg.mix_srgb(t.text,0.20)
+        assert t.fg_overlay_5 == t.bg.mix_srgb(t.text,if kind == .Dark { 0.40 } else { 0.66 })
+        assert t.text_main == t.bg.mix_srgb(t.text,0.90)
+        assert t.text_sub == t.bg.mix_srgb(t.text,if kind == .Dark { 0.60 } else { 0.76 })
+        assert t.dim_overlay.a == if kind == .Dark { 0.35 } else { 0.08 }
     }
 }

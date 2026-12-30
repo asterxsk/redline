@@ -1,0 +1,87 @@
+namespace vein.sidebar
+
+test "empty and unreadable trees tolerate missing entries" {
+    provide { std.sys.MemFs } {
+        let t = FileTree.empty()
+        assert t.root() is .None
+        assert t.parent_dir() is .None
+        assert t.click(0) is .None
+        t = FileTree.open("/missing")
+        assert t.entries.len() == 1
+        assert t.root() == .Some("/missing")
+        assert t.click(1) is .None
+        assert FileTree.open("/").parent_dir() is .None
+    }
+}
+
+test "root children sort directories first and names without regard to case" {
+    provide { std.sys.MemFs } {
+        let dir = std.path.join("/work", "repo")
+        std.sys.Fs.make_dir_all(std.path.join(dir, "Zoo"))?
+        std.sys.Fs.make_dir_all(std.path.join(dir, "alpha"))?
+        std.sys.write_text(std.path.join(dir, "Beta"), "")?
+        std.sys.write_text(std.path.join(dir, "a"), "")?
+        let t = FileTree.open(dir)
+        assert t.root() == .Some(dir.clone())
+        assert t.parent_dir() == .Some("/work")
+        assert t.entries.len() == 5
+        assert t.entries[0] == Entry { path: dir, display_name: "repo", depth: 0, is_dir: true, expanded: true }
+        assert t.entries[1].display_name == "alpha"
+        assert t.entries[2].display_name == "Zoo"
+        assert t.entries[3].display_name == "a"
+        assert t.entries[4].display_name == "Beta"
+    }
+}
+
+test "collapse removes nested descendants and preserves following siblings" {
+    provide { std.sys.MemFs } {
+        let dir = "/repo"
+        let sub = std.path.join(std.path.join(dir, "src"), "sub")
+        let file = std.path.join(sub, "a")
+        std.sys.Fs.make_dir_all(sub)?
+        std.sys.write_text(file, "")?
+        std.sys.write_text(std.path.join(dir, "last"), "")?
+        let t = FileTree.open(dir)
+        assert t.click(1) is .None
+        assert t.click(2) is .None
+        assert t.entries[3].depth == 3
+        assert t.click(3) == .Some(file)
+        assert t.click(1) is .None
+        assert t.entries.len() == 3
+        assert !t.entries[1].expanded
+        assert t.entries[2].display_name == "last"
+        assert t.click(0) is .None
+        assert t.entries.len() == 1
+        assert t.click(0) is .None
+        assert t.entries.len() == 3
+    }
+}
+
+test "scroll excludes root and clamps on resize" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/repo")?
+        std.sys.write_text(std.path.join("/repo", "a"), "")?
+        let t = FileTree.open("/repo")
+        t.scroll_by(30.0, 20.0, 24.0)
+        assert t.scroll_offset == 16.0
+        t.scroll_by(-20.0, 20.0, 24.0)
+        assert t.scroll_offset == 0.0
+        t.scroll_by(8.0, 20.0, 24.0)
+        assert t.scroll_offset == 8.0
+        t.scroll_by(0.0, 100.0, 24.0)
+        assert t.scroll_offset == 0.0
+    }
+}
+
+test "paste quotes spaces and always leaves a trailing space" {
+    assert format_paste_path("a/b") == "a/b "
+    assert format_paste_path("a b/c") == "\"a b/c\" "
+}
+
+test "Windows root pill and parent use path components" {
+    provide { std.sys.MemFs } {
+        let tree = FileTree.open("D:\\Apps\\projects\\vein-blood")
+        assert tree.entries[0].display_name == "vein-blood"
+        assert tree.parent_dir() == .Some("D:/Apps/projects")
+    }
+}

@@ -1,0 +1,171 @@
+namespace vein.app
+
+priv const BLOCK_PAD_TOP: f32 = 16.0
+priv const BLOCK_PAD_BOTTOM: f32 = 16.0
+
+@derive(Copy)
+priv struct Span {
+    first: u64, end: u64, index: Option<u64>, top: f32, bottom: f32
+}
+
+priv struct BlockLayout {
+    row_offsets: Vec<f32>, spans: Vec<Span>, cleared_block_y: f32, header: bool
+}
+
+priv fn block_layout(s: vein.session.PaneSession,h: f32) -> BlockLayout {
+    let m = s.pane.metrics
+    let rows = s.pane.term.rows()
+    let top = first_row(s)
+    let alt = s.pane.term.is_alt_screen()
+    let positions = Vec.new<f32>()
+    let spans = Vec.new<Span>()
+    let header = !alt && s.cleared_block is .Some(_) && s.pane.term.viewport_offset() == 0
+    let gap = BLOCK_PAD_TOP+BLOCK_PAD_BOTTOM+1.0
+    let y = if alt { m.pad_y } else { BLOCK_PAD_TOP }
+    if header {
+        if s.cleared_block is .Some(cb) { y += gap+cb.text.split("\n").len().to_f32()*m.cell_h }
+    }
+    let bounds = vein.blocks.boundaries_in_range(s.blocks,top,rows)
+    let next = bounds.0
+    let current: Option<u64> = if next > 0 { .Some(next-1) } else { .None }
+    let start = 0u64
+    for i in 0..rows {
+        if !alt {
+            while next < bounds.1 && s.blocks.blocks[next].prompt_row <= top+i {
+                if i > start {
+                    spans.push(Span { first: start,end: i,index: current,top: positions[start]-BLOCK_PAD_TOP,bottom: y+BLOCK_PAD_BOTTOM })
+                    start = i
+                    y += gap
+                }
+                current = .Some(next)
+                next += 1
+            }
+        }
+        positions.push(y)
+        y += m.cell_h
+    }
+    let shift = 0.0f32
+    let cursor = s.pane.term.cursor().row
+    if !alt && s.pane.term.viewport_offset() == 0 && cursor < rows && h > 0.0 {
+        shift = (positions[cursor]+m.cell_h+BLOCK_PAD_BOTTOM-h).max(0.0)
+    }
+    if rows > 0 {
+        spans.push(Span { first: start,end: rows,index: current,top: positions[start]-BLOCK_PAD_TOP,bottom: y+BLOCK_PAD_BOTTOM })
+    }
+    if shift > 0.0 {
+        for i in 0..rows { positions[i] -= shift }
+        for i in 0..spans.len() { spans[i].top -= shift; spans[i].bottom -= shift }
+    }
+    BlockLayout { row_offsets: move positions,spans: move spans,cleared_block_y: -shift,header }
+}
+
+priv fn copy_at(s: vein.session.PaneSession,h: f32,y: f32) -> Option<str> {
+    if s.pane.term.is_alt_screen() { return .None }
+    let layout = block_layout(s,h)
+    if layout.header && y >= layout.cleared_block_y+8.0 && y < layout.cleared_block_y+32.0 {
+        if s.cleared_block is .Some(cb) { return .Some(cb.text.clone()) }
+    }
+    for span in layout.spans {
+        if y < span.top+8.0 || y >= span.top+32.0 { continue }
+        if span.index is .Some(i) {
+            let b = s.blocks.blocks[i]
+            if b.end_row is .None { continue }
+            let output = extract_block(s,b,true)
+            if !output.trim().is_empty() { return .Some(output) }
+            return .Some(extract_block(s,b,false))
+        }
+    }
+    .None
+}
+
+priv fn wash(t: vein.theme.VeinTheme,exit: Option<i32>,selected: bool,bg: ui.Color) -> ui.Color {
+    if selected { return t.block_selected_bg }
+    if exit is .Some(code) { if code != 0 { return t.wash } }
+    bg
+}
+
+priv fn decorate(a: AppState,ox: f32,oy: f32,w: f32,top: f32,bottom: f32,exit: Option<i32>,stamp: str,selected: bool,completed: bool,mut v: ui.View<u8>) {
+    let t = a.theme
+    let failed = exit.unwrap_or(0) != 0
+    if selected || failed { fill(mut v,"bar",0.0,top.max(0.0),if selected { 3.0 } else { 4.0 },bottom-top.max(0.0),if selected { t.accent } else { t.error }) }
+    if !completed || top < -8.0 || !over(a,ox,oy+top,w,bottom-top) { return }
+    if exit is .Some(code) {
+        if w >= 190.0 { label(mut v,"exit",w-146.0,top+12.0,56.0,"Exit $code",if failed { t.error } else { t.text_sub },11.0,a.ui_face) }
+    }
+    if w >= 100.0 { label(mut v,"time",w-82.0,top+12.0,42.0,stamp,t.text_sub,11.0,a.ui_face) }
+    if over(a,ox+w-36.0,oy+top+8.0,24.0,24.0) { fill(mut v,"hover",w-36.0,top+8.0,24.0,24.0,t.surface_3,4.0) }
+    icon(mut v,"copy",w-31.0,top+13.0,14.0,a.icons.sub,.Copy)
+}
+
+priv fn segmented(a: AppState,s: vein.session.PaneSession,layout: BlockLayout,ox: f32,oy: f32,w: f32,h: f32,bg: ui.Color,mut v: ui.View<u8>) {
+    if s.pane.term.is_alt_screen() { ui.terminal.view_pane(s.pane,mut v); return }
+    let m = s.pane.metrics
+    let t = a.theme
+    if layout.header {
+        if s.cleared_block is .Some(cb) {
+            let start = layout.cleared_block_y
+            let bottom = layout.row_offsets[0]-BLOCK_PAD_TOP-1.0
+            if bottom >= 0.0 {
+                fill(mut v,"saved",0.0,start.max(0.0),w,bottom-start.max(0.0),wash(t,cb.exit_code,false,bg))
+                let y = start+BLOCK_PAD_TOP
+                let lines = cb.text.split("\n")
+                for j in 0..lines.len() {
+                    if y >= 0.0 { label(mut v,"saved$j",m.pad_x,y,w-2.0*m.pad_x,lines[j],t.text,a.font_size,a.mono_face) }
+                    y += m.cell_h
+                }
+                decorate(a,ox,oy,w,start,bottom,cb.exit_code,cb.timestamp,false,true,mut v)
+            }
+        }
+    }
+    for span in layout.spans {
+        if span.bottom < 0.0 || span.top >= h { continue }
+        let r = span.first
+        let group = at(mut v,"segment$r",0.0,0.0,w,h)
+        let selected = span.index is .Some(_) && s.blocks.selected == span.index
+        let exit: Option<i32> = .None
+        let stamp = ""
+        let done = false
+        if span.index is .Some(i) {
+            exit = s.blocks.blocks[i].exit_code
+            stamp = s.blocks.blocks[i].timestamp.clone()
+            done = s.blocks.blocks[i].end_row is .Some(_)
+        }
+        let color = wash(t,exit,selected,bg)
+        let visible_top = span.top.max(0.0)
+        fill(mut v,"background",0.0,visible_top,w,span.bottom-visible_top,color)
+        if span.top >= 1.0 && (r > 0 || layout.header) { fill(mut v,"line",0.0,span.top-1.0,w,1.0,t.outline) }
+        let first = r
+        while first < span.end && layout.row_offsets[first] < 0.0 { first += 1 }
+        let sy = if first < span.end { layout.row_offsets[first] } else { h }
+        let height = (span.end-first).to_f32()*m.cell_h
+        if sy+height > 0.0 && sy < h {
+            let window = at(mut v,"window",0.0,sy,w,height)
+            let clip = v.open_stack("clip",ui.Box.fill().with_style(v.style(ui.Style { clip_children: true })))
+            // Insets clamp negative offsets. Collapse preceding row boxes in this view only,
+            // leaving snapshot indices intact for the cursor, selection and hyperlinks.
+            let stage = at(mut v,"stage",0.0,0.0,w,h-sy)
+            let root = v.decl.id.len()
+            ui.terminal.view_pane(s.pane,mut v)
+            let grid = root+1
+            let grid_id = v.decl.id[root].child("term_grid")
+            while grid < v.decl.end[root].to_u64() && v.decl.id[grid] != grid_id {
+                grid = v.decl.end[grid].to_u64()
+            }
+            if grid < v.decl.end[root].to_u64() {
+                v.decl.pad[grid] = ui.Insets { left: m.pad_x,right: m.pad_x }
+                let node = grid+1
+                for j in 0..first {
+                    if node >= v.decl.end[grid].to_u64() { break }
+                    v.decl.h[node] = .Fixed { pt: 0.0 }
+                    node = v.decl.end[node].to_u64()
+                }
+            }
+            v.end(move stage)
+            v.end(move clip)
+            v.end(move window)
+            if m.pad_x >= 7.0 { fill(mut v,"gutter",0.0,sy,m.pad_x-2.0,height,color) }
+        }
+        decorate(a,ox,oy,w,span.top,span.bottom,exit,stamp,selected,done,mut v)
+        v.end(move group)
+    }
+}
