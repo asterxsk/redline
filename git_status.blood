@@ -138,3 +138,81 @@ pub fn query_git_status(dir: str) -> Option<GitInfo> needs { std.sys.Fs, std.sys
     }
     .None
 }
+
+@derive(Eq, Show)
+pub struct WorktreeEntry {
+    pub path: str,
+    pub branch: str = "",
+    pub head: str = "",
+    pub is_main: bool,
+    pub is_bare: bool = false,
+}
+
+pub fn parse_worktree_list(text: str) -> Vec<WorktreeEntry> {
+    let entries: Vec<WorktreeEntry> = Vec.new()
+    let active = false
+    for line in text.lines() {
+        if line.starts_with("worktree ") {
+            let path = line[9..line.len()].clone()
+            active = !path.is_empty()
+            if active {
+                let main = entries.is_empty()
+                entries.push(WorktreeEntry { path, is_main: main })
+            }
+        } else if line.is_empty() {
+            active = false
+        } else if active {
+            let i = entries.len() - 1
+            if line.starts_with("HEAD ") {
+                let sha = line[5..line.len()].clone()
+                entries[i].head = sha[0..char_offset(sha, 7)].clone()
+            } else if line.starts_with("branch refs/heads/") {
+                entries[i].branch = line[18..line.len()].clone()
+            } else if line == "bare" {
+                entries[i].is_bare = true
+            } else if line == "detached" {
+                entries[i].branch = "(detached)"
+            }
+        }
+    }
+    entries
+}
+
+pub fn list_worktrees(dir: str) -> Vec<WorktreeEntry> needs { std.sys.Fs, std.sys.Process } {
+    let root = dir.clone()
+    if fast_git_branch(dir) is .Some((repo, branch)) { root = repo }
+    let cmd = std.sys.command("git")
+    cmd.args = ["-C", root, "--no-optional-locks", "worktree", "list", "--porcelain"]
+    cmd.timeout_ns = 3000000000u64
+    cmd.stdout = .Capture
+    cmd.stderr = .Null
+    let output = try { std.sys.Process.run_status(cmd)? } catch {
+        std.sys.IoError { .. } => return Vec.new()
+    }
+    if output.status is .Code { code: 0 } { return parse_worktree_list(output.stdout) }
+    Vec.new()
+}
+
+pub fn create_worktree(repo_root: str, branch: str, target_dir: str) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command("git")
+    cmd.args = ["-C", repo_root.clone(), "worktree", "add", "-b", branch.clone(), "--", target_dir.clone()]
+    cmd.stdout = .Null
+    cmd.stderr = .Capture
+    let output = try { std.sys.Process.run_status(cmd)? } catch {
+        std.sys.IoError { .. } => return .Some("Could not run git worktree add")
+    }
+    if output.status is .Code { code: 0 } { return .None }
+    let message = output.stderr.trim()
+    if message.is_empty() { return .Some("Could not create worktree") }
+    .Some(message)
+}
+
+pub fn suggested_worktree_dir(repo_root: str, branch: str) -> str {
+    let root = repo_root.clone()
+    while root.ends_with("/") || root.ends_with("\\") {
+        root = root[0..root.len() - 1].clone()
+    }
+    root.push("-")
+    root.push(branch.trim().replace("/", "-").replace("\\", "-").replace(" ", "-").replace(":", "-"))
+    root
+}

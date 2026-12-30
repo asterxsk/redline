@@ -1,0 +1,50 @@
+namespace vein.shells
+
+test "classify shell paths and select profile icons" {
+    assert classify_shell("C:\\Tools\\PWSH.EXE") == .PowerShell
+    assert classify_shell("powershell") == .WindowsPowerShell
+    assert classify_shell("/bin/bash") == .GitBash
+    assert classify_shell("sh") == .GitBash
+    assert classify_shell("zsh") == .GitBash
+    assert classify_shell("cmd.exe") == .Cmd
+    assert classify_shell("WSL") == .Wsl
+    assert classify_shell("other") == .Default
+    assert shell_icon(.PowerShell) == .PowerShell
+    assert shell_icon(.WindowsPowerShell) == .PowerShell
+    assert shell_icon(.GitBash) == .GitBash
+    assert shell_icon(.Cmd) == .Terminal
+    assert shell_icon(.Wsl) == .Terminal
+    assert shell_icon(.Default) == .Terminal
+    assert is_powershell_kind(.PowerShell) && is_powershell_kind(.WindowsPowerShell)
+    assert !is_powershell_kind(.GitBash)
+}
+
+test "shell startup arguments and directory reporting" {
+    let args = default_shell_args(.PowerShell)
+    assert args.len() == 4
+    assert args[0] == "-NoLogo" && args[1] == "-NoExit" && args[2] == "-Command"
+    assert args[3].contains("]7;file://") && !args[3].contains("]9;9;")
+    assert default_shell_args(.WindowsPowerShell) == args
+    let bash = default_shell_args(.GitBash)
+    assert bash.len() == 2 && bash[0] == "--login" && bash[1] == "-i"
+    assert default_shell_args(.Cmd).is_empty()
+    assert default_shell_args(.Wsl).is_empty()
+    assert default_shell_args(.Default).is_empty()
+}
+
+test "mock PATH skips the system bash shim" {
+    let paths = path_candidates("C:\\Windows\\SYSTEM32;C:/Git/bin;;", "bash.exe")
+    assert paths.len() == 1 && paths[0].contains("Git")
+}
+
+test "host shell profiles resolve installed programs" {
+    provide { std.sys.Host } {
+        let profiles = detect_installed_shells()
+        assert !profiles.is_empty()
+        for profile in profiles {
+            assert installed(profile.program)
+            assert !profile.label.is_empty()
+            assert classify_shell(profile.program) == profile.kind
+        }
+    }
+}

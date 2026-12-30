@@ -1,0 +1,117 @@
+namespace vein.shells
+
+@derive(Copy, Eq, Show)
+pub enum ShellKind { Default, PowerShell, WindowsPowerShell, GitBash, Cmd, Wsl }
+
+@derive(Eq, Show)
+pub struct ShellProfile {
+    pub kind: ShellKind,
+    pub label: str,
+    pub program: str,
+}
+
+pub fn shell_icon(kind: ShellKind) -> vein.icons.IconId {
+    if is_powershell_kind(kind) { return .PowerShell }
+    if kind == .GitBash { return .GitBash }
+    .Terminal
+}
+
+priv fn basename(program: str) -> str {
+    let parts = program.replace("\\", "/").split("/")
+    parts[parts.len()-1].clone()
+}
+
+pub fn classify_shell(program: str) -> ShellKind {
+    let name = basename(program).lower()
+    if name == "pwsh" || name == "pwsh.exe" { return .PowerShell }
+    if name == "powershell" || name == "powershell.exe" { return .WindowsPowerShell }
+    if name == "bash" || name == "bash.exe" || name == "sh" || name == "zsh" { return .GitBash }
+    if name == "cmd" || name == "cmd.exe" { return .Cmd }
+    if name == "wsl" || name == "wsl.exe" { return .Wsl }
+    .Default
+}
+
+pub fn is_powershell_kind(kind: ShellKind) -> bool {
+    kind == .PowerShell || kind == .WindowsPowerShell
+}
+
+pub fn default_shell_args(kind: ShellKind) -> Vec<str> {
+    let args = Vec.new<str>()
+    if is_powershell_kind(kind) {
+        args.push("-NoLogo")
+        args.push("-NoExit")
+        args.push("-Command")
+        args.push(ui.terminal.shell_integration_script(.PowerShell).replace(
+            r##"${esc}]9;9;${btPath}${bel}"##, r##"${esc}]7;file://$([Environment]::MachineName)/$(([uri]::new($btPath)).AbsolutePath.TrimStart('/'))${bel}"##))
+    } else if kind == .GitBash {
+        args.push("--login")
+        args.push("-i")
+    }
+    args
+}
+
+priv fn path_candidates(path: str, exe: str) -> Vec<str> {
+    let result = Vec.new<str>()
+    for part in path.split(";") {
+        let dir = part.trim().replace("\"", "")
+        if dir.is_empty() { continue }
+        let candidate = std.path.join(dir, exe)
+        if exe == "bash.exe" && candidate.lower().replace("\\", "/").ends_with("/system32/bash.exe") { continue }
+        result.push(candidate)
+    }
+    result
+}
+
+priv fn installed(program: str) -> bool needs { std.sys.Fs } {
+    try {
+        let info = std.sys.Fs.stat(program)?
+        info.kind == .File || info.kind == .Symlink
+    } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn probe(mut profiles: Vec<ShellProfile>, kind: ShellKind, label: str, candidates: Vec<str>) needs { std.sys.Fs } {
+    for program in candidates {
+        if installed(program) {
+            profiles.push(ShellProfile { kind: kind, label: label.clone(), program: program.clone() })
+            return
+        }
+    }
+}
+
+pub fn detect_installed_shells() -> Vec<ShellProfile> needs { std.sys.Env, std.sys.Fs } {
+    let profiles = Vec.new<ShellProfile>()
+    if std.os.target_os() == 2u8 {
+        let path = std.sys.Env.var("PATH").unwrap_or("")
+        let root = std.sys.Env.var("SystemRoot").unwrap_or("C:\\Windows")
+        let system = "$root\\System32"
+        let files = std.sys.Env.var("ProgramFiles").unwrap_or("C:\\Program Files")
+        let modern = path_candidates(path, "pwsh.exe")
+        modern.push("$files\\PowerShell\\7\\pwsh.exe")
+        probe(mut profiles, .PowerShell, "PowerShell", modern)
+        let legacy: Vec<str> = ["$system\\WindowsPowerShell\\v1.0\\powershell.exe"]
+        for p in path_candidates(path, "powershell.exe") { legacy.push(p.clone()) }
+        probe(mut profiles, .WindowsPowerShell, "Windows PowerShell", legacy)
+        let git: Vec<str> = ["C:\\Program Files\\Git\\bin\\bash.exe", "C:\\Program Files\\Git\\usr\\bin\\bash.exe", "C:\\Program Files (x86)\\Git\\bin\\bash.exe"]
+        let local = std.sys.Env.var("LOCALAPPDATA").unwrap_or("")
+        if !local.is_empty() { git.push("$local\\Programs\\Git\\bin\\bash.exe") }
+        for p in path_candidates(path, "bash.exe") { git.push(p.clone()) }
+        probe(mut profiles, .GitBash, "bash.exe", git)
+        let cmd: Vec<str> = ["$system\\cmd.exe"]
+        for p in path_candidates(path, "cmd.exe") { cmd.push(p.clone()) }
+        probe(mut profiles, .Cmd, "Command Prompt", cmd)
+        let wsl: Vec<str> = ["$system\\wsl.exe"]
+        for p in path_candidates(path, "wsl.exe") { wsl.push(p.clone()) }
+        probe(mut profiles, .Wsl, "WSL", wsl)
+    } else {
+        let shell = std.sys.Env.var("SHELL").unwrap_or("")
+        let paths: Vec<str> = [shell.clone(), "/bin/bash", "/bin/zsh", "/bin/sh"]
+        for i in 0..paths.len() {
+            let p = paths[i].clone()
+            if p.is_empty() || (i > 0 && p == shell) { continue }
+            if installed(p) {
+                profiles.push(ShellProfile { kind: classify_shell(p), label: basename(p), program: p })
+            }
+        }
+    }
+    profiles
+}

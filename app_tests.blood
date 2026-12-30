@@ -277,12 +277,12 @@ test "twelve tabs share overflow and badge bounds with pointer selection and clo
             a.layout.tabs[i].sync_inputs = true
             a.layout.tabs[i].maximized_pane = .Some(active(a))
             let p = tab_strip(a)
-            assert p.first <= i && p.end > i && p.end-p.first == 4
+            assert p.first <= i && p.end > i && p.end-p.first == 3
             assert p.width >= 88.0 && p.width <= 200.0
-            assert p.plus+24.0 <= p.badges && p.badges == 496.0
+            assert p.plus+42.0 <= p.badges && p.badges == 456.0
         }
         mouse(mut a,ui.engine.EV_DOWN,60,12,0,1)
-        assert a.layout.active_tab == 7
+        assert a.layout.active_tab == 8
         let p = tab_strip(a)
         mouse(mut a,ui.engine.EV_DOWN,p.plus.to_i32()-8,12,0,2)
         assert a.layout.active_tab == p.end
@@ -1115,6 +1115,197 @@ test "tab indicator priority and split header closes a specific inactive pane" {
         let keep = active(a)
         mouse(mut a,ui.engine.EV_DOWN,panes[0].w.to_i32()-16,49,0,3)
         assert a.sessions.len() == 1 && active(a) == keep && strip(rects(a).len()) == 0.0
+        close(move a)
+    }
+}
+
+priv fn popup_test_click(mut a: AppState, x: f32, y: f32) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    mouse(mut a,ui.engine.EV_DOWN,x.to_i32(),y.to_i32(),0,100)
+}
+
+priv fn open_test_launcher(mut a: AppState) -> PopupRect needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    let p = tab_strip(a)
+    popup_test_click(mut a,p.plus+30.0,16.0)
+    assert a.popup is .Launcher
+    launcher_rect(a)
+}
+
+test "home and subfolder names agree in tab and folder labels" {
+    provide { std.sys.Host, pty.PtySys, std.os.Libc } {
+        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        a.home_dir = "C:/Users/demo"
+        a.sessions[0].cwd = "C:/Users/demo"
+        assert tab_title(a.sessions[0],a.home_dir) == "~" && folder_name(a) == "~"
+        a.sessions[0].cwd = "C:/Users/demo/proj"
+        assert tab_title(a.sessions[0],a.home_dir) == "proj" && folder_name(a) == "proj"
+        close(move a)
+    }
+}
+
+test "launcher selects profiles, requests worktrees, groups tabs and dismisses" {
+    provide { std.sys.Host, pty.PtySys, std.os.Libc } {
+        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        a.shells.push(vein.shells.ShellProfile { kind: .PowerShell, label: "PowerShell", program: "pwsh.exe" })
+        a.shells.push(vein.shells.ShellProfile { kind: .GitBash, label: "Git Bash", program: "C:/Git/bin/bash.exe" })
+        let r = open_test_launcher(mut a)
+        popup_test_click(mut a,r.x+20.0,r.y+MENU_PAD_Y+2.5*MENU_ROW_H)
+        assert a.popup is .None && a.layout.tabs.len() == 2
+        let i = index(a,active(a))
+        assert a.sessions[i].shell_kind == .GitBash && a.sessions[i].shell_program == .Some("C:/Git/bin/bash.exe")
+        let w = open_test_launcher(mut a)
+        a.refresh_worktrees_request = false
+        let wy = worktree_row_y(a)
+        popup_test_click(mut a,w.x+20.0,wy+12.0)
+        assert a.popup == .WorktreeSubmenu { from_chip: false } && a.refresh_worktrees_request
+        key(mut a,27,0)
+        assert a.popup is .None
+        let g = open_test_launcher(mut a)
+        popup_test_click(mut a,g.x+20.0,wy+2.0*MENU_ROW_H+MENU_SEP_H+12.0)
+        assert a.popup is .None && a.layout.groups.len() == 1
+        assert a.layout.tabs[a.layout.active_tab].group_id == .Some(a.layout.groups[0].id)
+        let _ = open_test_launcher(mut a)
+        popup_test_click(mut a,10.0,400.0)
+        assert a.popup is .None
+        let _ = open_test_launcher(mut a)
+        key(mut a,27,0)
+        assert a.popup is .None
+        close(move a)
+    }
+}
+
+test "reopen action, shortcut and launcher restore the closed shell and directory" {
+    provide { std.sys.Host, pty.PtySys, std.os.Libc } {
+        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        open_tab_with(mut a,"C:/work/demo",.Some("C:/Git/bin/bash.exe"),.GitBash)
+        for way in 0..3 {
+            dispatch(mut a,.CloseActivePane,1)
+            assert a.closed_sessions.len() == 1 && a.layout.tabs.len() == 1
+            if way == 0 { dispatch(mut a,.ReopenClosedSession,2) }
+            else if way == 1 { key(mut a,'t',5) }
+            else {
+                let r = open_test_launcher(mut a)
+                popup_test_click(mut a,r.x+20.0,r.y+r.h-MENU_PAD_Y-12.0)
+            }
+            assert a.closed_sessions.is_empty() && a.layout.tabs.len() == 2 && a.popup is .None
+            let i = index(a,active(a))
+            assert a.sessions[i].cwd == "C:/work/demo" && a.sessions[i].shell_kind == .GitBash
+            assert a.sessions[i].shell_program == .Some("C:/Git/bin/bash.exe")
+        }
+        close(move a)
+    }
+}
+
+test "gear opens settings and shortcuts and light theme applies immediately" {
+    provide { std.sys.Host, pty.PtySys, std.os.Libc } {
+        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let gx = settings_gear_x(a)+10.0
+        popup_test_click(mut a,gx,16.0)
+        assert a.popup is .SettingsMenu
+        let r = settings_menu_rect(a)
+        popup_test_click(mut a,r.x+20.0,r.y+MENU_PAD_Y+12.0)
+        assert a.popup is .SettingsModal
+        let m = centered_rect(a,MODAL_W,MODAL_H)
+        a.theme_reload_icons = false
+        popup_test_click(mut a,m.x+m.w-70.0,m.y+74.0)
+        assert a.config.appearance.theme == .Light && a.theme_reload_icons
+        assert a.theme.bg.r == vein.theme.VeinTheme.for_kind(.Light).bg.r
+        key(mut a,',',1)
+        assert a.popup is .None
+        key(mut a,',',1)
+        assert a.popup is .SettingsModal
+        key(mut a,27,0)
+        popup_test_click(mut a,gx,16.0)
+        assert a.popup is .SettingsMenu
+        popup_test_click(mut a,r.x+20.0,r.y+MENU_PAD_Y+MENU_ROW_H+12.0)
+        assert a.popup is .ShortcutsModal
+        key(mut a,27,0)
+        assert a.popup is .None
+        close(move a)
+    }
+}
+
+priv fn feed_test_blocks(mut a: AppState) needs { pty.PtySys, std.os.Libc } {
+    a.sessions[0].cwd = "C:/proj"
+    a.sessions[0].blocks.cwd = "C:/proj"
+    vein.session.feed(mut a.sessions[0],"\x1b]133;A\x07> \x1b]133;B\x07clear\r\n\x1b]133;C\x07\x1b[2J\x1b[H\x1b]133;D;0\x07",1)
+    vein.session.feed(mut a.sessions[0],"\x1b]133;A\x07PS C:\\proj> \x1b]133;B\x07echo hi\r\n\x1b]133;C\x07hi\r\n\x1b]133;D;0\x07\x1b]133;A\x07",2)
+    assert a.sessions[0].cleared_block is .Some(_)
+    assert a.sessions[0].blocks.blocks[0].exit_code == .Some(0)
+}
+
+test "block navigation routes bookmark shortcut to cleared command or sidebar" {
+    provide { std.sys.Host, pty.PtySys, std.os.Libc } {
+        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        feed_test_blocks(mut a)
+        let sidebar = a.sidebar_open
+        key(mut a,'b',3)
+        assert a.sidebar_open != sidebar
+        key(mut a,'b',3)
+        assert a.sidebar_open == sidebar
+        key(mut a,63232,1)
+        assert a.sessions[0].blocks.selected == .Some(0) && !a.sessions[0].selected_cleared
+        key(mut a,63232,1)
+        assert a.sessions[0].selected_cleared && a.sessions[0].blocks.selected is .None
+        key(mut a,'b',3)
+        assert a.sidebar_open == sidebar && !a.sessions[0].blocks.blocks[0].bookmarked
+        assert a.sessions[0].cleared_block is .Some(_)
+        if a.sessions[0].cleared_block is .Some(cb) { assert cb.bookmarked && cb.exit_code == .Some(0) }
+        key(mut a,'b',3)
+        if a.sessions[0].cleared_block is .Some(cb) { assert !cb.bookmarked }
+        close(move a)
+    }
+}
+
+priv fn click_test_block_row(mut a: AppState, row: u64, cleared: bool) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    assert a.popup is .BlockMenu { .. }
+    if a.popup is .BlockMenu { x, y, is_cleared, has_output, .. } {
+        assert is_cleared == cleared && has_output == !cleared
+        let r = block_menu_rect(a,x,y)
+        let sep = if row >= 5 { MENU_SEP_H } else { 0.0 }
+        popup_test_click(mut a,r.x+20.0,r.y+MENU_PAD_Y+row.to_f32()*MENU_ROW_H+sep+12.0)
+    }
+}
+
+test "block overflow and right click copy individual fields, bookmark and scope find" {
+    provide { std.sys.Host, pty.PtySys, std.os.Libc } {
+        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        feed_test_blocks(mut a)
+        let r = rects(a)[0]
+        let layout = block_layout(a.sessions[0],r.h)
+        let y = r.y+layout.row_offsets[0]
+        let x = r.x+r.w-26.0
+        for row in 1..5 {
+            popup_test_click(mut a,x,y)
+            click_test_block_row(mut a,row,false)
+            assert a.popup is .None
+            if row == 1 { assert a.sessions[0].clipboard == .Some("echo hi") }
+            if row == 2 { assert a.sessions[0].clipboard == .Some("hi") }
+            if row == 3 { assert a.sessions[0].clipboard == .Some("PS C:\\proj>") }
+            if row == 4 { assert a.sessions[0].clipboard == .Some("C:/proj") }
+        }
+        mouse(mut a,ui.engine.EV_DOWN,(r.x+80.0).to_i32(),y.to_i32(),65536,200)
+        click_test_block_row(mut a,7,false)
+        assert a.popup is .None && a.sessions[0].blocks.blocks[0].bookmarked
+        popup_test_click(mut a,x,y)
+        click_test_block_row(mut a,5,false)
+        assert a.popup is .None && a.sessions[0].find.open
+        assert a.sessions[0].find.block_range == .Some((0,1))
+        close(move a)
+    }
+}
+
+test "cleared block keeps disabled output row open and preserves clipboard" {
+    provide { std.sys.Host, pty.PtySys, std.os.Libc } {
+        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        feed_test_blocks(mut a)
+        let r = rects(a)[0]
+        let layout = block_layout(a.sessions[0],r.h)
+        a.sessions[0].clipboard = .Some("untouched")
+        popup_test_click(mut a,r.x+r.w-26.0,r.y+layout.cleared_block_y+16.0)
+        click_test_block_row(mut a,2,true)
+        assert a.sessions[0].clipboard == .Some("untouched") && a.popup is .BlockMenu { .. }
+        click_test_block_row(mut a,1,true)
+        assert a.sessions[0].clipboard == .Some("clear") && a.popup is .None
         close(move a)
     }
 }

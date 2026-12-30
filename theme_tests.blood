@@ -142,3 +142,29 @@ test "Vein chrome overlay steps and inactive dim" {
         assert t.dim_overlay.a == if kind == .Dark { 0.35 } else { 0.08 }
     }
 }
+
+priv fn check_token(color: ui.Color, hex: u32) {
+    let expected = ui.terminal.srgb_to_ui(rgb(hex), 1.0)
+    assert color.r == expected.r && color.g == expected.g && color.b == expected.b && color.a == 1.0
+}
+
+test "selection and menu colors" {
+    let dark = VeinTheme.for_kind(.Dark)
+    let light = VeinTheme.for_kind(.Light)
+    check_token(dark.block_selected_bg, 0x0A2E39)
+    check_token(light.block_selected_bg, 0xE5F3F9)
+    check_token(dark.block_selected_divider, 0x22424C)
+    check_token(light.block_selected_divider, 0xB8DCEB)
+    check_token(dark.menu_bg, 0x1E1E1E)
+    check_token(light.menu_bg, 0xFFFFFF)
+    check_token(dark.menu_border, 0x343434)
+    check_token(light.menu_border, 0xD8D8D8)
+    check_token(dark.menu_sep, 0x3A3A3A)
+    check_token(light.menu_sep, 0xE0E0E0)
+    check_token(dark.menu_hover, 0x2A2A2A)
+    check_token(light.menu_hover, 0xF0F0F0)
+    check_token(dark.menu_disabled, 0x666666)
+    check_token(light.menu_disabled, 0xA0A0A0)
+    check_token(dark.gear_active_fg, 0x050505)
+    check_token(light.gear_active_fg, 0xFFFFFF)
+}

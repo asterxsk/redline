@@ -43,22 +43,24 @@ priv fn is_shell_exe_title(raw: str) -> bool {
     has_root && (t.ends_with(".exe") || t.ends_with(".cmd") || t.ends_with(".bat") || t.ends_with(".com"))
 }
 
-priv fn tab_title(s: vein.session.PaneSession) -> str {
+priv fn tab_title(s: vein.session.PaneSession, home: str = "") -> str {
     let t = s.title.trim()
     if !t.is_empty() && !is_shell_exe_title(t) { return t }
-    let cwd_name = path_basename(s.cwd)
-    if !cwd_name.is_empty() { return cwd_name }
+    if !s.cwd.is_empty() {
+        let dir_name = vein.config.display_dir_name(s.cwd, home)
+        if !dir_name.is_empty() { return dir_name }
+    }
     let exe_name = path_basename(t)
     if !exe_name.is_empty() { return exe_name }
     if s.is_powershell { "PowerShell" } else { "Terminal" }
 }
 
 priv fn tab_display_title(a: AppState, idx: u64, overflow: bool) -> str {
-    let base = tab_title(a.sessions[index(a, a.layout.tabs[idx].focused_pane)])
+    let base = tab_title(a.sessions[index(a, a.layout.tabs[idx].focused_pane)], a.home_dir)
     let dup = false
     if !overflow && a.layout.tabs.len() > 1 {
         for j in 0..a.layout.tabs.len() {
-            if j != idx && tab_title(a.sessions[index(a, a.layout.tabs[j].focused_pane)]) == base {
+            if j != idx && tab_title(a.sessions[index(a, a.layout.tabs[j].focused_pane)], a.home_dir) == base {
                 dup = true
                 break
             }
@@ -85,6 +87,12 @@ priv fn icon_slot(id: vein.icons.IconId) -> u64 {
         .LinkHorizontal => 13u64
         .Maximize => 14u64
         .Copy => 15u64
+        .Settings => 16u64
+        .DotsVertical => 17u64
+        .GitBash => 18u64
+        .Worktree => 19u64
+        .Layers => 20u64
+        .Bookmark => 21u64
     }
 }
 
@@ -122,6 +130,44 @@ priv fn tab_indicator(sync: bool,maximized: bool,ps: bool) -> vein.icons.IconId 
     if sync { .LinkHorizontal } else if maximized { .Maximize } else if ps { .PowerShell } else { .Terminal }
 }
 
+priv fn session_tab_indicator(sync: bool,maximized: bool,s: vein.session.PaneSession) -> vein.icons.IconId {
+    if sync { .LinkHorizontal }
+    else if maximized { .Maximize }
+    else if s.shell_kind != .Default { vein.shells.shell_icon(s.shell_kind) }
+    else if s.is_powershell { .PowerShell }
+    else { .Terminal }
+}
+
+priv fn group_accent_color(color_idx: u8) -> ui.Color {
+    let hex: u32 = match color_idx % 6u8 {
+        0u8 => 0x19AAD8
+        1u8 => 0x34D399
+        2u8 => 0xF59E0B
+        3u8 => 0xA78BFA
+        4u8 => 0xFB7185
+        _ => 0x60A5FA
+    }
+    let bytes = ui.rgb_bytes(hex)
+    ui.Color.srgb(bytes[0], bytes[1], bytes[2], 1.0)
+}
+
+priv fn settings_gear_x(a: AppState) -> f32 { a.width - 172.0 }
+
+priv fn settings_popup_active(a: AppState) -> bool {
+    match a.popup {
+        .SettingsMenu | .SettingsModal | .ShortcutsModal => true
+        _ => false
+    }
+}
+
+priv fn launcher_popup_active(a: AppState) -> bool {
+    match a.popup {
+        .Launcher | .TabConfigSubmenu => true
+        .WorktreeSubmenu { from_chip } => !from_chip
+        _ => false
+    }
+}
+
 priv fn tabs(a: AppState,mut v: ui.View<u8>) {
     let p = tab_strip(a)
     let w = p.width
@@ -135,8 +181,11 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
         let x = p.left+w*(i-p.first).to_f32()
         if w < 14.0 { continue }
         let on = i == a.layout.active_tab
-        let hover = over(a,x,0.0,w,33.0)
+        let hover = (a.popup is .None) && over(a,x,0.0,w,33.0)
         if on || hover { fill(mut v,"tabbg$i",x,0.0,w,34.0,t.surface_1) }
+        if vein.layout.group_for_tab(a.layout, i) is .Some(grp) {
+            fill(mut v,"grp$i",x+1.0,0.0,(w-2.0).max(0.0),2.0,group_accent_color(grp.color_idx))
+        }
         let edge = if on { t.fg_overlay_4 } else { t.surface_3 }
         if i == p.first { fill(mut v,"tabstart",x,0.0,1.0,34.0,edge) }
         fill(mut v,"edge$i",x+w-1.0,0.0,1.0,34.0,edge)
@@ -144,8 +193,8 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
         let tw = if i < a.title_widths.len() { a.title_widths[i] } else { title.len().to_f32()*7.0 }
         let content = if w < 42.0 { 14.0 } else { (tw+18.0).min(w-16.0) }
         let start = x+(w-content)*0.5
-        let ps = a.sessions[index(a,a.layout.tabs[i].focused_pane)].is_powershell
-        icon(mut v,"shell$i",start,9.5,14.0,a.icons.indicator,tab_indicator(a.layout.tabs[i].sync_inputs,a.layout.tabs[i].maximized_pane is .Some(_),ps))
+        let sess = a.sessions[index(a,a.layout.tabs[i].focused_pane)]
+        icon(mut v,"shell$i",start,9.5,14.0,a.icons.indicator,session_tab_indicator(a.layout.tabs[i].sync_inputs,a.layout.tabs[i].maximized_pane is .Some(_),sess))
         if w >= 42.0 { label(mut v,"tab$i",start+18.0,7.0,content-17.0,title,if on { t.text_main } else { t.text_sub },TAB_FONT_SIZE,a.ui_face) }
         if hover && w >= 26.0 {
             let hot = over(a,x+w-26.0,6.5,20.0,20.0)
@@ -154,6 +203,31 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
         }
     }
     if p.plus+24.0 <= p.badges { button_icon(a,mut v,"new",p.plus,5.0,.Plus,14.0) }
+    if p.plus+42.0 <= p.badges {
+        let vx = p.plus+24.0
+        let v_on = launcher_popup_active(a)
+        let v_hot = over(a,vx,5.0,18.0,24.0)
+        if v_on || v_hot { fill(mut v,"launch_bg",vx,5.0,18.0,24.0,if v_on { t.menu_hover } else { t.surface_2 },4.0) }
+        icon(mut v,"launch_v",vx+3.0,11.0,12.0,if v_on || v_hot { a.icons.main } else { a.icons.sub },.ChevronDown)
+    }
+    let gx = settings_gear_x(a)
+    if gx >= 56.0 {
+        let g_on = settings_popup_active(a)
+        let g_hot = over(a,gx,6.0,22.0,22.0)
+        if g_on {
+            fill(mut v,"gear_bg",gx+1.0,7.0,20.0,20.0,t.accent,10.0)
+            if a.icons.gear_active is .Some(img) {
+                let g = at(mut v,"gear_ic",gx+4.0,10.0,14.0,14.0)
+                v.image("image",ui.Size { w: 14.0, h: 14.0 },img)
+                v.end(move g)
+            } else {
+                icon(mut v,"gear_ic",gx+4.0,10.0,14.0,a.icons.main,.Settings)
+            }
+        } else {
+            if g_hot { fill(mut v,"gear_bg",gx+1.0,7.0,20.0,20.0,t.surface_2,10.0) }
+            icon(mut v,"gear_ic",gx+4.0,10.0,14.0,if g_hot { a.icons.main } else { a.icons.sub },.Settings)
+        }
+    }
     for i in 0u64..3u64 {
         let x = a.width-138.0+i.to_f32()*46.0
         let hot = over(a,x,0.0,46.0,33.0)
@@ -197,7 +271,9 @@ priv fn files(a: AppState,mut v: ui.View<u8>) {
 }
 
 priv fn folder_name(a: AppState) -> str {
-    vein.git.truncate_from_beginning(path_basename(a.sessions[index(a,active(a))].cwd),40)
+    let cwd = a.sessions[index(a,active(a))].cwd
+    let display = if cwd.is_empty() { "" } else { vein.config.display_dir_name(cwd, a.home_dir) }
+    vein.git.truncate_from_beginning(display, 40)
 }
 
 priv fn chip(a: AppState,mut v: ui.View<u8>,key: str,x: f32,w: f32,id: vein.icons.IconId,text: str) {
@@ -406,11 +482,13 @@ pub fn draw(a: AppState,mut v: ui.View<u8>) {
         let bg = if !on && a.dim_inactive_panes && offset > 0.0 { a.theme.inactive } else { a.theme.bg }
         fill(mut v,"canvas",0.0,0.0,w,h,bg)
         if offset > 0.0 {
-            let title = tab_title(a.sessions[i])
+            let title = tab_title(a.sessions[i], a.home_dir)
             let tw = (title.len().to_f32()*6.6).min((w-82.0).max(0.0))
             let start = (w-tw-18.0)*0.5
             if tw > 0.0 {
-                icon(mut v,"shell",start,9.0,12.0,a.icons.sub,if a.sessions[i].is_powershell { .PowerShell } else { .Terminal })
+                let sh_ic: vein.icons.IconId = if a.sessions[i].shell_kind != .Default { vein.shells.shell_icon(a.sessions[i].shell_kind) }
+                    else if a.sessions[i].is_powershell { .PowerShell } else { .Terminal }
+                icon(mut v,"shell",start,9.0,12.0,a.icons.sub,sh_ic)
                 label(mut v,"title",start+18.0,6.0,tw,title,a.theme.text_sub,12.0,a.ui_face)
             }
             if over(a,r.x+w-26.0,r.y+5.0,20.0,20.0) { fill(mut v,"hot",w-26.0,5.0,20.0,20.0,a.theme.surface_3,3.0) }
@@ -448,6 +526,7 @@ pub fn draw(a: AppState,mut v: ui.View<u8>) {
         }
     }
     fill(mut v,"edge",0.0,34.0,a.width,1.0,a.theme.fg_overlay_4)
+    draw_popup(a, mut v)
     if a.toast_until > 0 {
         let width = (a.toast.len().to_f32()*6.5+28.0).min(a.width-20.0)
         let x = (a.width-width)*0.5

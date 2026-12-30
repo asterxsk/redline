@@ -135,3 +135,54 @@ test "screen clear and upward prompt reset drop stale blocks" {
     on_prompt_start(mut t, 0)
     assert t.blocks.len() == 1 && t.blocks[0].prompt_row == 0 && t.at_prompt
 }
+
+test "capture directory and bookmark by selection or index" {
+    let t = BlockTracker.new()
+    t.cwd = "/first"
+    on_prompt_start(mut t, 0)
+    t.cwd = "/next"
+    on_prompt_start(mut t, 2)
+    assert t.blocks[0].cwd == "/first" && t.blocks[1].cwd == "/next"
+    assert !toggle_selected_bookmark(mut t)
+    assert select_index(mut t, 1)
+    assert !select_index(mut t, 2) && t.selected == .Some(1)
+    assert toggle_selected_bookmark(mut t)
+    assert t.blocks[1].bookmarked && !t.blocks[0].bookmarked
+    assert !toggle_bookmark(mut t, 1) && !t.blocks[1].bookmarked
+    assert !toggle_bookmark(mut t, 2)
+}
+
+test "prompt delimiters and plain commands" {
+    assert extract_prompt_and_command_from_line("PS C:\\> echo hi > file") == ("PS C:\\>", "echo hi > file")
+    assert extract_prompt_and_command_from_line("PS home>ls") == ("PS home>", "ls")
+    assert extract_prompt_and_command_from_line("me:~$ ls") == ("me:~$", "ls")
+    assert extract_prompt_and_command_from_line("~ > ❯ Clear-Host") == ("~ > ❯", "Clear-Host")
+    assert extract_prompt_and_command_from_line("➜ pwd") == ("➜", "pwd")
+    assert extract_prompt_and_command_from_line("root# id") == ("root#", "id")
+    assert extract_prompt_and_command_from_line("  echo hi ") == ("", "echo hi")
+}
+
+test "two row prompt and output boundaries" {
+    let term = vt.Terminal.new(5, 40)
+    term.feed_str("~\r\n❯ Clear-Host\r\n   ")
+    let t = BlockTracker.new()
+    on_prompt_start(mut t, 0)
+    on_input_start(mut t, 1)
+    assert extract_block_prompt(term, t.blocks[0]) == "~\n❯"
+    assert !block_has_output(term, t.blocks[0])
+    on_command_exec(mut t, 2)
+    assert extract_block_command(term, t.blocks[0]) == "Clear-Host"
+    assert !block_has_output(term, t.blocks[0])
+    term.feed_str("done")
+    assert block_has_output(term, t.blocks[0])
+}
+
+test "single row shell input excludes output" {
+    let term = vt.Terminal.new(3, 40)
+    term.feed_str("PS C:\\> echo hi\r\nhi")
+    let t = BlockTracker.new()
+    on_prompt_start(mut t, 0)
+    on_command_exec(mut t, 1)
+    assert extract_block_prompt(term, t.blocks[0]) == "PS C:\\>"
+    assert extract_block_command(term, t.blocks[0]) == "echo hi"
+}

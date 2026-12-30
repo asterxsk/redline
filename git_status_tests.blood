@@ -66,3 +66,31 @@ test "clock and chip text match Vein at Unicode and length boundaries" {
     assert truncate_from_beginning("abc", 0) == "…"
     assert truncate_from_beginning("", 0) == ""
 }
+
+test "worktree records preserve paths branches and detached heads" {
+    let items = parse_worktree_list("worktree /my repo\nHEAD abcdef1234\nbranch refs/heads/main\n\nworktree /linked\nHEAD 123456789\nbranch refs/heads/topic/new\nlocked reason\n\nworktree /tmp/d\nHEAD 123\ndetached\n")
+    assert items.len() == 3
+    assert items[0].path == "/my repo" && items[0].is_main && !items[0].is_bare
+    assert items[0].head == "abcdef1" && items[0].branch == "main"
+    assert !items[1].is_main && items[1].branch == "topic/new" && items[1].head == "1234567"
+    assert items[2].branch == "(detached)" && items[2].head == "123"
+}
+
+test "bare main worktree and empty records" {
+    assert parse_worktree_list("\nHEAD orphan\n").is_empty()
+    let items = parse_worktree_list("worktree /repo.git\nbare\n\nworktree /linked\nbranch refs/heads/new")
+    assert items.len() == 2 && items[0].is_main && items[0].is_bare
+    assert items[0].branch == "" && items[0].head == ""
+    assert !items[1].is_main && !items[1].is_bare
+}
+
+test "suggest sibling worktree paths" {
+    assert suggested_worktree_dir("/code/repo/", "topic/one two") == "/code/repo-topic-one-two"
+    assert suggested_worktree_dir("C:\\code\\repo\\", "fix\\one") == "C:\\code\\repo-fix-one"
+}
+
+test "outside a repository the worktree list is empty" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        assert list_worktrees("/other").is_empty()
+    }
+}

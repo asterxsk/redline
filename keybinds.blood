@@ -33,6 +33,9 @@ pub enum VeinAction {
     FocusPaneRight,
     ToggleSyncInputs,
     ToggleSidebar,
+    ToggleBookmark,
+    ReopenClosedSession,
+    OpenSettings,
     CopyBlockOutput,
     ScrollPageUp,
     ScrollPageDown,
@@ -65,6 +68,7 @@ pub fn resolve_key(input: vt.Key, mods: vt.KeyMods, ctx: KeybindContext) -> Opti
         return .Some(.CloseOverlay)
     }
     if mods.ctrl && !mods.shift && !mods.alt {
+        if key == .Char(',') { return .Some(.OpenSettings) }
         if key is .Char(cp) {
             if cp >= '1' && cp <= '8' { return .Some(.SelectTab((cp - '1').to_u64())) }
             if cp == 'c' && (ctx.has_selection || ctx.has_selected_block) { return .Some(.Copy) }
@@ -82,7 +86,10 @@ pub fn resolve_key(input: vt.Key, mods: vt.KeyMods, ctx: KeybindContext) -> Opti
         if key == .Down && !ctx.in_alt_screen { return .Some(.SelectBlockBelow) }
     }
     if mods.ctrl && mods.shift && !mods.alt {
-        if key == .Char('b') { return .Some(.ToggleSidebar) }
+        if key == .Char('b') {
+            if ctx.has_selected_block { return .Some(.ToggleBookmark) }
+            return .Some(.ToggleSidebar)
+        }
         if key == .Char('t') { return .Some(.NewTab) }
         if key == .Char('w') { return .Some(.CloseActivePane) }
         if key == .Char('d') { return .Some(.SplitRight) }
@@ -109,6 +116,7 @@ pub fn resolve_key(input: vt.Key, mods: vt.KeyMods, ctx: KeybindContext) -> Opti
         if key == .Down && !ctx.in_alt_screen { return .Some(.ScrollBlockBottom) }
     }
     if mods.ctrl && !mods.shift && mods.alt {
+        if key == .Char('t') { return .Some(.ReopenClosedSession) }
         if key == .Up { return .Some(.FocusPaneUp) }
         if key == .Down { return .Some(.FocusPaneDown) }
         if key == .Left { return .Some(.FocusPaneLeft) }

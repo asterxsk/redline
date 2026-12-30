@@ -60,6 +60,7 @@ test "PowerShell pre-accept marker excludes the command and decodes OSC 7" {
         s.is_powershell = true
         feed(mut s,"\x1b]7;file://host/D:/my%20project\x07\x1b]133;A\x07PS> \x1b]133;B\x07echo result\x1b]133;C\x07\r\nresult\r\n\x1b]133;D;0\x07",1)
         assert s.cwd.ends_with("D:/my project")
+        assert s.blocks.cwd == s.cwd
         assert vein.blocks.extract_terminal_text(s.pane.term,s.blocks.blocks[0],true) == "result"
         close(move s)
     }
@@ -358,5 +359,59 @@ test "VT/xterm conformance: cursor movement, erase, scroll, tabs, DECOM, DECAWM,
         let da1 = s.captured.to_str() ?? ""
         assert da1.starts_with("\x1b[?") && da1.ends_with("c")
         close(move s)
+    }
+}
+
+test "session preserves command directory and bookmark across directory changes" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1, vein.config.VeinConfig {}, "C:/first")
+        assert s.blocks.cwd == "C:/first"
+        feed(mut s, "]133;A$ ]133;Becho ok
+]133;C", 1)
+        s.blocks.blocks[0].bookmarked = true
+        s.cwd = "C:/second"
+        preserve_command(mut s)
+        if s.pending_command is .Some(b) {
+            assert b.cwd == "C:/first" && b.bookmarked
+        } else { assert false }
+        s.selected_cleared = true
+        s.block_filter_active = true
+        clear_blocks(mut s, 2)
+        assert !s.selected_cleared && !s.block_filter_active && s.blocks.cwd == s.cwd
+        close(move s)
+    }
+}
+
+test "session applies live theme cursor and selection settings" {
+    provide { pty.PtySys, std.os.Libc } {
+        let cfg = vein.config.VeinConfig {}
+        let s = new(1, cfg, "")
+        s.pane.dirty = false
+        s.pane.snap_dirty = false
+        apply_theme(mut s, .Light)
+        assert s.pane.min_contrast == 7.0 && s.pane.dirty && s.pane.snap_dirty
+        cfg.appearance.theme = .Dark
+        cfg.appearance.cursor = .Beam
+        cfg.appearance.cursor_blink = false
+        cfg.terminal.copy_on_select = !s.pane.copy_on_select
+        apply_config(mut s, cfg, 16.0)
+        assert s.pane.min_contrast == 4.5 && s.pane.copy_on_select == cfg.terminal.copy_on_select
+        assert s.pane.term.cursor().shape == .Bar && !s.pane.term.cursor().blink
+        assert !s.pane.cursor_blink_enabled
+        close(move s)
+    }
+}
+
+test "session classifies configured shell before launch" {
+    provide { pty.PtySys, std.os.Libc } {
+        let cfg = vein.config.VeinConfig {}
+        for program in ["bash.exe", "pwsh.exe", "cmd.exe"] {
+            cfg.terminal.shell = .Some(program.clone())
+            let s = new(1, cfg, "")
+            let expected: vein.shells.ShellKind = if program == "bash.exe" { .GitBash } else if program == "pwsh.exe" { .PowerShell } else { .Cmd }
+            assert s.shell_kind == expected && s.shell_program == .Some(program.clone())
+            assert s.is_powershell == (expected == .PowerShell)
+            close(move s)
+        }
     }
 }

@@ -10,7 +10,7 @@ pub struct HoveredLink {
 }
 
 pub struct ClearedBlock {
-    text: str, exit_code: Option<i32>, timestamp: str
+    text: str, exit_code: Option<i32>, timestamp: str, cwd: str = "", bookmarked: bool = false
 }
 
 pub struct PaneSession {
@@ -24,6 +24,8 @@ pub struct PaneSession {
     pty_handle: Option<ui.terminal.LocalSession> = .None,
     title: str = "", cwd: str = "", exited: bool = false, is_powershell: bool = false,
     osc52_mode: vein.config.Osc52Mode, smart_selection: bool, mouse_reporting: bool,
+    shell_kind: vein.shells.ShellKind = .Default, shell_program: Option<str> = .None,
+    selected_cleared: bool = false, block_filter_active: bool = false,
     last_evicted_rows: u64 = 0,
     clipboard: Option<str> = .None, link: Option<str> = .None,
     custom_hover: Option<HoveredLink> = .None,
@@ -44,23 +46,43 @@ pub fn new(id: u64, cfg: vein.config.VeinConfig, cwd: str) -> PaneSession {
     let kind: ui.terminal.ThemeKind = if cfg.appearance.theme == .Light { .Light } else { .Dark }
     let pane = ui.terminal.PaneState.with_scrollback(24, 80, kind, cfg.terminal.scrollback_lines, .current())
     pane.bg_alpha = 0.0
-    pane.set_custom_theme(vein.theme.terminal_theme(cfg.appearance.theme), kind)
-    pane.term.set_palette(vein.theme.palette(cfg.appearance.theme))
-    pane.min_contrast = if cfg.appearance.theme == .Light { 7.0 } else { 4.5 }
-    pane.copy_on_select = cfg.terminal.copy_on_select
-    let blink = cfg.appearance.cursor_blink
-    pane.cursor_blink_enabled = blink
-    pane.term.feed_str(match cfg.appearance.cursor {
-        .Block => if blink { "\x1b[1 q" } else { "\x1b[2 q" },
-        .Underline => if blink { "\x1b[3 q" } else { "\x1b[4 q" },
-        .Beam => if blink { "\x1b[5 q" } else { "\x1b[6 q" },
-    })
     let s = PaneSession { pane_id: id, pane: move pane, blocks: vein.blocks.BlockTracker.new(),
         find: vein.find.FindState.new(), cwd: cwd.clone(), osc52_mode: cfg.terminal.osc52_mode,
         smart_selection: cfg.terminal.smart_selection, mouse_reporting: cfg.terminal.mouse_reporting,
         captured: std.bytes.Bytes.new() }
-    metrics(mut s, cfg.appearance, cfg.appearance.font_size)
+    s.blocks.cwd = cwd.clone()
+    if cfg.terminal.shell is .Some(sh) {
+        s.shell_kind = vein.shells.classify_shell(sh)
+        s.shell_program = .Some(sh.clone())
+        s.is_powershell = vein.shells.is_powershell_kind(s.shell_kind)
+    }
+    apply_config(mut s, cfg, cfg.appearance.font_size)
     s
+}
+
+pub fn apply_theme(mut s: PaneSession, kind: vein.config.ThemeKind) {
+    let ui_kind: ui.terminal.ThemeKind = if kind == .Light { .Light } else { .Dark }
+    s.pane.set_custom_theme(vein.theme.terminal_theme(kind), ui_kind)
+    s.pane.term.set_palette(vein.theme.palette(kind))
+    s.pane.min_contrast = if kind == .Light { 7.0 } else { 4.5 }
+    s.pane.snap_dirty = true
+    s.pane.dirty = true
+}
+
+pub fn apply_config(mut s: PaneSession, cfg: vein.config.VeinConfig, font_size: f32) {
+    apply_theme(mut s, cfg.appearance.theme)
+    s.pane.copy_on_select = cfg.terminal.copy_on_select
+    s.osc52_mode = cfg.terminal.osc52_mode
+    s.smart_selection = cfg.terminal.smart_selection
+    s.mouse_reporting = cfg.terminal.mouse_reporting
+    let blink = cfg.appearance.cursor_blink
+    s.pane.cursor_blink_enabled = blink
+    s.pane.term.feed_str(match cfg.appearance.cursor {
+        .Block => if blink { "\x1b[1 q" } else { "\x1b[2 q" },
+        .Underline => if blink { "\x1b[3 q" } else { "\x1b[4 q" },
+        .Beam => if blink { "\x1b[5 q" } else { "\x1b[6 q" },
+    })
+    metrics(mut s, cfg.appearance, font_size)
 }
 
 pub fn spawn(mut s: PaneSession, program: str, args: [str]) needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
@@ -71,17 +93,10 @@ pub fn spawn(mut s: PaneSession, program: str, args: [str]) needs { pty.PtySys, 
 }
 
 priv fn start(mut s: PaneSession, program: str) needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
-    let parts = program.replace("\\","/").split("/")
-    let name = parts[parts.len()-1].lower()
-    s.is_powershell = name == "pwsh" || name == "pwsh.exe" || name == "powershell" || name == "powershell.exe"
-    let args = Vec.new<str>()
-    if s.is_powershell {
-        args.push("-NoLogo")
-        args.push("-NoExit")
-        args.push("-Command")
-        args.push(ui.terminal.shell_integration_script(.PowerShell).replace(
-            r##"${esc}]9;9;${btPath}${bel}"##, r##"${esc}]7;file://$([Environment]::MachineName)/$(([uri]::new($btPath)).AbsolutePath.TrimStart('/'))${bel}"##))
-    }
+    s.shell_program = .Some(program.clone())
+    s.shell_kind = vein.shells.classify_shell(program)
+    s.is_powershell = vein.shells.is_powershell_kind(s.shell_kind)
+    let args = vein.shells.default_shell_args(s.shell_kind)
     spawn(mut s, program, args.view_of())?
 }
 
@@ -123,7 +138,10 @@ priv fn apply(mut s: PaneSession, actions: Vec<ui.terminal.PaneAction>, remote: 
         match action {
             .SendBytes(data) => write_bytes(mut s, data.view_of())
             .TitleChanged(title) => s.title = title.clone()
-            .CwdChanged(path) => s.cwd = local_path(path)
+            .CwdChanged(path) => {
+                s.cwd = local_path(path)
+                s.blocks.cwd = s.cwd.clone()
+            }
             .CopyText(text) => { if !remote || s.osc52_mode == .WriteOnly { s.clipboard = .Some(text.clone()) } }
             .OpenLink(target) => match target {
                 .Url(url) => s.link = .Some(url.clone())
@@ -199,7 +217,8 @@ priv fn preserve_command(mut s: PaneSession) {
         text.push(line.trim())
     }
     if !text.is_empty() {
-        s.pending_command = .Some(ClearedBlock { text, exit_code: .None, timestamp: b.timestamp.clone() })
+        s.pending_command = .Some(ClearedBlock { text, exit_code: .None, timestamp: b.timestamp.clone(),
+            cwd: if !b.cwd.is_empty() { b.cwd.clone() } else { s.cwd.clone() }, bookmarked: b.bookmarked })
     }
 }
 
@@ -332,6 +351,9 @@ pub fn clear_blocks(mut s: PaneSession, now: u64) needs { pty.PtySys, std.os.Lib
     s.marker = 0
     s.clear_esc = 0
     vein.blocks.clear(mut s.blocks)
+    s.selected_cleared = false
+    s.block_filter_active = false
+    s.blocks.cwd = s.cwd.clone()
     feed(mut s, "\x1b[2J\x1b[H", now)
     if send_redraw { write_bytes(mut s, "\x0c") }
 }

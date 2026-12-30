@@ -14,6 +14,15 @@ pub struct IconAtlas {
     main: Vec<ui.ImageId> = [],
     sub: Vec<ui.ImageId> = [],
     indicator: Vec<ui.ImageId> = [],
+    gear_active: Option<ui.ImageId> = .None,
+    bookmark_accent: Option<ui.ImageId> = .None,
+}
+
+@derive(Eq, Show)
+pub struct ClosedSession {
+    pub cwd: str,
+    pub shell_program: Option<str>,
+    pub shell_kind: vein.shells.ShellKind,
 }
 
 pub struct AppState {
@@ -25,8 +34,26 @@ pub struct AppState {
     toast: str = "", toast_until: u64 = 0,
     clock_text: str, git_info: Option<vein.git.GitInfo> = .None,
     git_refresh: bool = false, git_due: u64 = 0,
+    home_dir: str = "",
+    shells: Vec<vein.shells.ShellProfile> = [],
+    worktrees: Vec<vein.git.WorktreeEntry> = [],
+    launch_configs: Vec<vein.config.LaunchConfig> = [],
+    closed_sessions: Vec<ClosedSession> = [],
+    popup: ActivePopup = .None,
+    worktree_branch_input: str = "",
+    worktree_error: str = "",
+    theme_reload_icons: bool = false,
+    open_file_request: Option<str> = .None,
+    reload_config_request: bool = false,
+    refresh_worktrees_request: bool = false,
+    refresh_launch_configs_request: bool = false,
+    create_sample_config_request: bool = false,
+    open_configs_dir_request: bool = false,
+    open_logs_request: bool = false,
+    create_worktree_request: Option<str> = .None,
     cwd_width: f32 = 0.0, git_width: f32 = 0.0, clock_width: f32 = 0.0,
     title_widths: Vec<f32> = [],
+    shortcut_widths: Vec<(str, f32)> = [],
     config: vein.config.VeinConfig,
     persisted_config: vein.config.VeinConfig,
     theme: vein.theme.VeinTheme,
@@ -60,7 +87,7 @@ pub fn window_title(a: AppState) -> str {
         let raw = s.title.trim()
         if !raw.is_empty() {
             if !is_shell_exe_title(raw) { return "$raw — Vein" }
-            let clean = tab_title(s)
+            let clean = tab_title(s, a.home_dir)
             if !clean.is_empty() { return "$clean — Vein" }
         }
     }
@@ -83,23 +110,45 @@ priv fn index(a: AppState,id: u64) -> u64 {
     a.sessions.len()
 }
 
-priv fn add(mut a: AppState,cwd: str) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
-    let s = vein.session.new(active(a),a.config,cwd)
+priv fn add_with(mut a: AppState, cwd: str, shell_program: Option<str>, shell_kind: vein.shells.ShellKind) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    let s = vein.session.new(active(a), a.config, cwd)
+    if shell_kind != .Default {
+        s.shell_kind = shell_kind
+        s.is_powershell = vein.shells.is_powershell_kind(shell_kind)
+    } else if shell_program is .Some(p) {
+        s.shell_kind = vein.shells.classify_shell(p)
+        s.is_powershell = vein.shells.is_powershell_kind(s.shell_kind)
+    }
+    if shell_program is .Some(p) { s.shell_program = .Some(p.clone()) }
     if a.live {
-        try { vein.session.launch(mut s,a.config.terminal.shell)? }
+        try { vein.session.launch(mut s, shell_program)? }
         catch { std.sys.IoError { .. } => {
-            vein.session.feed(mut s,"Vein could not start the shell. Check shell and working directory.",0)
+            vein.session.feed(mut s, "Vein could not start the shell. Check shell and working directory.", 0)
             s.exited = true
         } }
     }
     a.sessions.push_linear(move s)
 }
 
+priv fn add(mut a: AppState, cwd: str) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    let sh = a.config.terminal.shell.clone()
+    let kind: vein.shells.ShellKind = if sh is .Some(p) { vein.shells.classify_shell(p) } else { .Default }
+    add_with(mut a, cwd, sh, kind)
+}
+
+pub fn open_tab_with(mut a: AppState, cwd: str, shell_program: Option<str>, shell_kind: vein.shells.ShellKind) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    clear_custom_hover(mut a)
+    let _ = vein.layout.new_tab(mut a.layout)
+    add_with(mut a, cwd, shell_program, shell_kind)
+    a.dirty = true
+}
+
 pub fn new(cfg: vein.config.VeinConfig, cli: vein.config.CliArgs, live: bool, now: u64) -> AppState needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     let config = cfg.clone()
     config.appearance.theme = cli.theme.unwrap_or(cfg.appearance.theme)
     let theme = vein.theme.VeinTheme.for_kind(config.appearance.theme)
-    let a = AppState { clock_text: vein.git.format_hhmm(0,0), sidebar_open: cli.sidebar, tree: vein.sidebar.FileTree.empty(), config: move config, persisted_config: cfg.clone(), theme,
+    let home = vein.config.env_home_dir().unwrap_or("").replace("\\", "/")
+    let a = AppState { clock_text: vein.git.format_hhmm(0,0), sidebar_open: cli.sidebar, tree: vein.sidebar.FileTree.empty(), home_dir: home.clone(), config: move config, persisted_config: cfg.clone(), theme,
         layout: vein.layout.WorkspaceLayout.new(), sessions: Vec.new_linear<vein.session.PaneSession>(),
         font_size: cfg.appearance.font_size, default_font_size: cfg.appearance.font_size,
         focus_pane_on_hover: cfg.appearance.focus_pane_on_hover,
@@ -107,15 +156,21 @@ pub fn new(cfg: vein.config.VeinConfig, cli: vein.config.CliArgs, live: bool, no
         startup_ns: now, live, width: cfg.window.width, height: cfg.window.height, tracker: ui.terminal.InputTracker.new() }
     if cli.shell is .Some(path) { a.config.terminal.shell = .Some(path.clone()) }
     let _ = vein.layout.new_tab(mut a.layout)
-    add(mut a,cli.cwd.clone().unwrap_or(""))
+    let start_cwd = if cli.cwd is .Some(dir) { dir.clone() }
+        else if live && !home.is_empty() { home }
+        else { "" }
+    add(mut a, start_cwd)
     a
 }
 
 priv fn remove(mut a: AppState, ids: Vec<u64>) needs { pty.PtySys, std.os.Libc } {
     let old = std.mem.replace(mut a.sessions,Vec.new_linear<vein.session.PaneSession>())
     Vec.drain_with(move old) { move s =>
-        if ids.contains(s.pane_id) { vein.session.close(move s) }
-        else { a.sessions.push_linear(move s) }
+        if ids.contains(s.pane_id) {
+            if a.closed_sessions.len() >= 16 { let _ = a.closed_sessions.try_remove(0) }
+            a.closed_sessions.push(ClosedSession { cwd: s.cwd.clone(), shell_program: s.shell_program.clone(), shell_kind: s.shell_kind })
+            vein.session.close(move s)
+        } else { a.sessions.push_linear(move s) }
     }
 }
 
@@ -191,6 +246,12 @@ priv fn copy_text(s: vein.session.PaneSession, output: bool) -> str {
         }
         if s.pane.selection is .Some(_) { return s.pane.term.selected_text() }
     }
+    if s.selected_cleared {
+        if !output {
+            if s.cleared_block is .Some(cb) { return cb.text.clone() }
+        }
+        return ""
+    }
     if vein.blocks.selected_block(s.blocks) is .Some(b) {
         if !output || b.output_start_row is .Some(_) {
             return extract_block(s,b,output)
@@ -232,6 +293,8 @@ priv fn pane_action(mut s: vein.session.PaneSession, action: vein.keybinds.VeinA
         .CloseOverlay => {
             if s.find.open { s.find.open = false }
             else {
+                s.selected_cleared = false
+                s.block_filter_active = false
                 vein.blocks.clear_selection(mut s.blocks)
                 s.rect_sel = .None
                 s.pane.term.clear_selection()
@@ -249,12 +312,37 @@ priv fn pane_action(mut s: vein.session.PaneSession, action: vein.keybinds.VeinA
         .ScrollToTop => scroll(mut s,.Top)
         .ScrollToBottom => scroll(mut s,.Bottom)
         .ScrollBlockTop | .SelectBlockAbove => {
-            if action == .SelectBlockAbove { let _ = vein.blocks.select_above(mut s.blocks) }
+            if action == .SelectBlockAbove {
+                let only_prompt = s.blocks.blocks.is_empty()
+                    || (s.blocks.blocks.len() == 1 && s.blocks.at_prompt && s.blocks.blocks[0].end_row is .None)
+                if s.selected_cleared {
+                    scroll(mut s,.Bottom)
+                    return
+                } else if (s.blocks.selected == .Some(0) || only_prompt) && s.cleared_block is .Some(_) {
+                    vein.blocks.clear_selection(mut s.blocks)
+                    s.selected_cleared = true
+                    scroll(mut s,.Bottom)
+                    return
+                } else {
+                    s.selected_cleared = false
+                    let _ = vein.blocks.select_above(mut s.blocks)
+                }
+            }
+            if s.selected_cleared { scroll(mut s,.Bottom); return }
             let dest = vein.blocks.scroll_target_for_selected_top(s.blocks,total,rows)
             offset(mut s,dest)
         }
         .ScrollBlockBottom | .SelectBlockBelow => {
-            if action == .SelectBlockBelow { let _ = vein.blocks.select_below(mut s.blocks) }
+            if action == .SelectBlockBelow {
+                if s.selected_cleared {
+                    s.selected_cleared = false
+                    let has_regular = !s.blocks.blocks.is_empty() && !(s.blocks.blocks.len() == 1 && s.blocks.at_prompt && s.blocks.blocks[0].end_row is .None)
+                    if has_regular { let _ = vein.blocks.select_index(mut s.blocks, 0) }
+                } else {
+                    let _ = vein.blocks.select_below(mut s.blocks)
+                }
+            }
+            if s.selected_cleared { scroll(mut s,.Bottom); return }
             let dest = vein.blocks.scroll_target_for_selected_bottom(s.blocks,total,rows)
             offset(mut s,dest)
         }
@@ -289,6 +377,39 @@ pub fn dispatch(mut a: AppState, action: vein.keybinds.VeinAction, now: u64) nee
         .MoveTabRight => vein.layout.move_tab_right(mut a.layout)
         .ToggleMaximizePane => { clear_custom_hover(mut a); vein.layout.toggle_maximize_pane(mut a.layout) }
         .ToggleSidebar => { a.sidebar_open = !a.sidebar_open; clear_custom_hover(mut a) }
+        .ToggleBookmark => {
+            let marked = if a.sessions[i].selected_cleared {
+                if a.sessions[i].cleared_block is .Some(cb) {
+                    let next = cb.clone()
+                    next.bookmarked = !next.bookmarked
+                    let state = next.bookmarked
+                    a.sessions[i].cleared_block = .Some(next)
+                    state
+                } else { false }
+            } else {
+                vein.blocks.toggle_selected_bookmark(mut a.sessions[i].blocks)
+            }
+            a.toast = if marked { "Block bookmarked" } else { "Bookmark removed" }
+            a.toast_until = now + 1800000000u64
+        }
+        .ReopenClosedSession => {
+            if !a.closed_sessions.is_empty() {
+                let last = a.closed_sessions.len() - 1
+                let cs = a.closed_sessions[last].clone()
+                let _ = a.closed_sessions.try_remove(last)
+                let target_cwd = if cs.cwd.is_empty() { a.sessions[i].cwd.clone() } else { cs.cwd }
+                open_tab_with(mut a, target_cwd, cs.shell_program, cs.shell_kind)
+                a.toast = "Reopened closed session"
+                a.toast_until = now + 2000000000u64
+            }
+        }
+        .OpenSettings => {
+            a.popup = if a.popup is .SettingsModal { .None } else { .SettingsModal }
+        }
+        .CloseOverlay => {
+            if !(a.popup is .None) { a.popup = .None }
+            else { pane_action(mut a.sessions[i], action, now) }
+        }
         .ToggleSyncInputs => { let _ = vein.layout.toggle_sync_inputs(mut a.layout)
             a.toast = if a.layout.tabs[a.layout.active_tab].sync_inputs { "Synchronized inputs enabled in this tab. Press Ctrl+Alt+I to undo." } else { "Synchronized inputs disabled." }
             a.toast_until = now+3500000000u64 }
@@ -407,7 +528,7 @@ priv fn is_find_global_action(action: vein.keybinds.VeinAction) -> bool {
         .NewTab | .CloseActivePane | .SplitRight | .SplitDown
         | .NextTab | .PrevTab | .SelectTab(_) | .SelectLastTab
         | .MoveTabLeft | .MoveTabRight
-        | .NextPane | .PrevPane | .ToggleMaximizePane | .ToggleSyncInputs | .ToggleSidebar
+        | .NextPane | .PrevPane | .ToggleMaximizePane | .ToggleSyncInputs | .ToggleSidebar | .ReopenClosedSession | .OpenSettings
         | .FocusPaneLeft | .FocusPaneRight | .FocusPaneUp | .FocusPaneDown
         | .ZoomIn | .ZoomOut | .ZoomReset => true
         _ => false
@@ -415,6 +536,7 @@ priv fn is_find_global_action(action: vein.keybinds.VeinAction) -> bool {
 }
 
 priv fn keyboard(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    if popup_keyboard(mut a, ev) { return }
     let i = index(a,active(a))
     if a.sessions[i].find.open {
         let fmods = ui.terminal.mods_from_host(ev.mods)
@@ -438,9 +560,9 @@ priv fn keyboard(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.P
         a.git_due = ev.t_ns+350000000u64
     }
     let selected = a.sessions[i].pane.selection is .Some(_) || a.sessions[i].rect_sel is .Some(_)
-    let block = a.sessions[i].blocks.selected is .Some(_)
+    let block = a.sessions[i].blocks.selected is .Some(_) || a.sessions[i].selected_cleared
     let ctx = vein.keybinds.KeybindContext { has_selection: selected, has_selected_block: block,
-        overlay_open: selected || block || !(a.sessions[i].pane.overlay is .None), in_alt_screen: a.sessions[i].pane.term.is_alt_screen() }
+        overlay_open: selected || block || !(a.popup is .None) || !(a.sessions[i].pane.overlay is .None), in_alt_screen: a.sessions[i].pane.term.is_alt_screen() }
     let mods = ui.terminal.mods_from_host(ev.mods)
     if ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_KEY_UP {
         if vein.keybinds.resolve_host_key(ev.a,mods,ctx) is .Some(action) {
@@ -527,6 +649,7 @@ priv fn pointer(mut s: vein.session.PaneSession, ev: ui.engine.HostEvent, x: f32
     if event is .PointerDown { button, clicks, .. } {
         s.smart_pressed = false
         if !send && button == .Left {
+            s.selected_cleared = false
             vein.blocks.clear_selection(mut s.blocks)
             s.rect_sel = .None
             if mods.ctrl && mods.alt {
@@ -591,15 +714,15 @@ priv struct TabStrip {
 priv fn tab_strip(a: AppState) -> TabStrip {
     let n = a.layout.tabs.len()
     let active_idx = a.layout.active_tab
-    let right = a.width-144.0
-    let overflow = n > 1 && n.to_f32()*88.0 > right-80.0
+    let right = (a.width-184.0).max(80.0)
+    let overflow = n > 1 && n.to_f32()*88.0 > right-100.0
     let arrow: f32 = if overflow { 20.0 } else { 0.0 }
     let left = 52.0+arrow
-    let space = right-80.0-2.0*arrow
+    let space = (right-100.0-2.0*arrow).max(0.0)
     let count = if !overflow { n } else if space < 88.0 { 1u64 } else { (space/88.0).to_u64() }
     let first = if active_idx > count/2 { active_idx-count/2 } else { 0u64 }
     if first+count > n { first = n-count }
-    let width = space/count.to_f32()
+    let width = if count > 0 { space/count.to_f32() } else { 0.0 }
     if width > 200.0 { width = 200.0 }
     if width < 0.0 { width = 0.0 }
     TabStrip { first,end: first+count,width,left,plus: left+width*count.to_f32()+arrow+4.0,badges: right }
@@ -609,16 +732,26 @@ priv fn tab_click(mut a: AppState,now: u64,button: ui.Button) needs { pty.PtySys
     let p = tab_strip(a)
     if button == .Right { return }
     if button == .Left && a.x >= a.width-138.0 {
+        a.popup = .None
         a.window_action = if a.x >= a.width-46.0 { .Close } else if a.x >= a.width-92.0 { .ToggleMaximize } else { .Minimize }
         return
     }
-    if button == .Left && over(a,20.0,5.0,24.0,24.0) { dispatch(mut a,.ToggleSidebar,now); return }
+    let gx = settings_gear_x(a)
+    if button == .Left && gx >= 56.0 && over(a, gx-1.0, 5.0, 24.0, 24.0) {
+        a.popup = if settings_popup_active(a) { .None } else { .SettingsMenu }
+        return
+    }
+    if button == .Left && over(a,20.0,5.0,24.0,24.0) { a.popup = .None; dispatch(mut a,.ToggleSidebar,now); return }
     if a.x < 52.0 || a.x >= p.badges { return }
     if button == .Middle && (a.x < p.left || a.x >= p.left+p.width*(p.end-p.first).to_f32()) { return }
     if a.x < p.left {
         if p.first > 0 { vein.layout.select_tab(mut a.layout,p.first-1) }
     } else if a.x >= p.plus {
-        if over(a,p.plus,5.0,24.0,24.0) { dispatch(mut a,.NewTab,now) }
+        if over(a,p.plus,5.0,24.0,24.0) { a.popup = .None; dispatch(mut a,.NewTab,now) }
+        else if over(a,p.plus+24.0,5.0,18.0,24.0) {
+            a.popup = if launcher_popup_active(a) { .None } else { .Launcher }
+            if !(a.popup is .None) { a.refresh_worktrees_request = true }
+        }
     } else if a.x >= p.plus-4.0-(p.left-52.0) {
         if p.end < a.layout.tabs.len() { vein.layout.select_tab(mut a.layout,p.end) }
     } else {
@@ -723,6 +856,18 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
         a.find_dragging = false
         a.find_drag_pane = .None
     }
+    if !(a.popup is .None) {
+        clear_custom_hover(mut a)
+        if ev.kind == ui.engine.EV_DOWN && a.y < 34.0 && ui.engine.button_from_mods(ev.mods) == .Left {
+            let p = tab_strip(a)
+            let gx = settings_gear_x(a)
+            if a.x >= a.width - 138.0 || over(a, gx - 1.0, 5.0, 24.0, 24.0) || over(a, p.plus + 24.0, 5.0, 18.0, 24.0) {
+                tab_click(mut a, ev.t_ns, .Left)
+                return
+            }
+        }
+        if popup_pointer(mut a, ev) { return }
+    }
     if a.find_dragging && (ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_UP) {
         let visible = rects(a)
         for r in visible {
@@ -778,6 +923,8 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
             } else if over(a,tx+20.0+a.cwd_width,a.height-CHIP_BOTTOM,a.git_width,CHIP_H) {
                 a.git_refresh = true
                 a.git_due = ev.t_ns
+                a.refresh_worktrees_request = true
+                a.popup = .WorktreeSubmenu { from_chip: true }
             }
         }
         return
@@ -857,10 +1004,53 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
             }
             return
         }
-        if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) == .Left && x >= pw-36.0 && x < pw-12.0 {
+        let btn = ui.engine.button_from_mods(ev.mods)
+        if ev.kind == ui.engine.EV_DOWN && btn == .Left && x >= pw-38.0 && x < pw-14.0 {
+            if completed_block_at(a.sessions[i], ph-offset, y-offset) is .Some(bh) {
+                if y-offset >= bh.top+6.0 && y-offset < bh.top+32.0 {
+                    if bh.is_cleared {
+                        vein.blocks.clear_selection(mut a.sessions[i].blocks)
+                        a.sessions[i].selected_cleared = true
+                    } else {
+                        a.sessions[i].selected_cleared = false
+                        let _ = vein.blocks.select_index(mut a.sessions[i].blocks, bh.block_idx)
+                    }
+                    let has_out = !bh.is_cleared && vein.blocks.block_has_output(a.sessions[i].pane.term, a.sessions[i].blocks.blocks[bh.block_idx])
+                    a.popup = .BlockMenu { pane_id: r.pane_id, block_idx: bh.block_idx, is_cleared: bh.is_cleared, x: r.x+pw-26.0, y: r.y+offset+bh.top+18.0, has_output: has_out }
+                    return
+                }
+            }
+        }
+        if ev.kind == ui.engine.EV_DOWN && btn == .Left && x >= pw-64.0 && x < pw-40.0 {
             if copy_at(a.sessions[i],ph-offset,y-offset) is .Some(text) {
                 a.sessions[i].clipboard = .Some(text.clone())
                 return
+            }
+        }
+        if ev.kind == ui.engine.EV_DOWN && btn == .Right && !a.sessions[i].pane.term.is_alt_screen() {
+            if completed_block_at(a.sessions[i], ph-offset, y-offset) is .Some(bh) {
+                if bh.is_cleared {
+                    vein.blocks.clear_selection(mut a.sessions[i].blocks)
+                    a.sessions[i].selected_cleared = true
+                } else {
+                    a.sessions[i].selected_cleared = false
+                    let _ = vein.blocks.select_index(mut a.sessions[i].blocks, bh.block_idx)
+                }
+                let has_out = !bh.is_cleared && vein.blocks.block_has_output(a.sessions[i].pane.term, a.sessions[i].blocks.blocks[bh.block_idx])
+                a.popup = .BlockMenu { pane_id: r.pane_id, block_idx: bh.block_idx, is_cleared: bh.is_cleared, x: a.x, y: a.y, has_output: has_out }
+                return
+            }
+        }
+        if ev.kind == ui.engine.EV_DOWN && btn == .Left && !a.sessions[i].pane.term.is_alt_screen() {
+            if completed_block_at(a.sessions[i], ph-offset, y-offset) is .Some(bh) {
+                if bh.is_cleared {
+                    vein.blocks.clear_selection(mut a.sessions[i].blocks)
+                    a.sessions[i].selected_cleared = true
+                    a.sessions[i].rect_sel = .None
+                    a.sessions[i].pane.selection = .None
+                    a.sessions[i].pane.term.clear_selection()
+                    return
+                }
             }
         }
         if ev.kind == ui.engine.EV_DOWN { a.captured_pane = .Some(r.pane_id) }

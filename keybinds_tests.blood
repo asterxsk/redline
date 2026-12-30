@@ -133,3 +133,13 @@ test "alt screen passes through block and scrollback navigation chords" {
     assert resolve_host_key(63273, shift, alt) == .None
     assert resolve_host_key(63275, shift, alt) == .None
 }
+
+test "session settings and context sensitive bookmark shortcuts" {
+    let ctx = KeybindContext {}
+    let mods = vt.KeyMods { ctrl: true, shift: true }
+    assert resolve_key(.Char('b'), mods, ctx) == .Some(.ToggleSidebar)
+    ctx.has_selected_block = true
+    assert resolve_key(.Char('B'), mods, ctx) == .Some(.ToggleBookmark)
+    assert resolve_key(.Char('t'), vt.KeyMods { ctrl: true, alt: true }, ctx) == .Some(.ReopenClosedSession)
+    assert resolve_key(.Char(','), vt.KeyMods { ctrl: true }, ctx) == .Some(.OpenSettings)
+}

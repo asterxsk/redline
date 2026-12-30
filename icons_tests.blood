@@ -23,6 +23,12 @@ test "Vein icon masks preserve SVG coverage and orientation" {
     verify_mask(.ChevronDown, 8330358)
     verify_mask(.ChevronRight, 8593462)
     verify_mask(.ChevronUp, 8705142)
+    verify_mask(.Settings, 44745674)
+    verify_mask(.DotsVertical, 8788350)
+    verify_mask(.GitBash, 54594824)
+    verify_mask(.Worktree, 37946278)
+    verify_mask(.Layers, 39817856)
+    verify_mask(.Bookmark, 31140523)
     verify_mask(.Refresh, 26524162)
 }
 

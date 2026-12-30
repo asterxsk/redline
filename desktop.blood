@@ -1,6 +1,7 @@
 namespace vein.app
 
 priv fn desired_cursor(a: AppState) -> ui.PointerCursor {
+    if !(a.popup is .None) { return .Default }
     let div: Option<vein.layout.SplitDivider> = if a.dragging_split is .Some(d) { .Some(d) } else { a.hovered_divider }
     if div is .Some(d) {
         return if d.dir == .Horizontal { .ResizeEW } else { .ResizeNS }
@@ -140,18 +141,41 @@ priv fn font_family(name: str) -> str {
     name.clone()
 }
 
+priv fn reload_chrome_icons(mut a: AppState, mut win: ui.Window) needs { ui.WindowHost } {
+    a.icons.main.clear()
+    a.icons.sub.clear()
+    a.icons.indicator.clear()
+    let ids: Vec<vein.icons.IconId> = [
+        .LayoutLeft, .PowerShell, .Terminal, .Plus, .Close, .Folder, .File, .GitBranch,
+        .Clock, .ChevronDown, .ChevronRight, .ChevronUp, .Refresh, .LinkHorizontal,
+        .Maximize, .Copy, .Settings, .DotsVertical, .GitBash, .Worktree, .Layers, .Bookmark
+    ]
+    for id in ids {
+        a.icons.main.push(win.upload_image(vein.icons.tint_rgba(id,a.theme.text_main).view_of(),32,32))
+        a.icons.sub.push(win.upload_image(vein.icons.tint_rgba(id,a.theme.text_sub).view_of(),32,32))
+        a.icons.indicator.push(win.upload_image(vein.icons.tint_rgba(id,if id == .LinkHorizontal { a.theme.sync_color } else if id == .Maximize { a.theme.text_main } else { a.theme.fg_overlay_5 }).view_of(),32,32))
+    }
+    a.icons.gear_active = .Some(win.upload_image(vein.icons.tint_rgba(.Settings, a.theme.gear_active_fg).view_of(), 32, 32))
+    a.icons.bookmark_accent = .Some(win.upload_image(vein.icons.tint_rgba(.Bookmark, a.theme.accent).view_of(), 32, 32))
+    a.theme_reload_icons = false
+}
+
 priv fn load_chrome(mut a: AppState,mut win: ui.Window) needs { ui.WindowHost } {
     if win.font(ui.FACE_USER+4u8,"Segoe UI",0u8) { a.ui_face = ui.FACE_USER+4u8 }
     a.ui_semibold_face = if win.font(ui.FACE_USER+5u8,"Segoe UI",2u8) { ui.FACE_USER+5u8 } else { a.ui_face }
     if win.font(ui.FACE_USER+6u8,"Segoe Fluent Icons",0u8) || win.font(ui.FACE_USER+6u8,"Segoe MDL2 Assets",0u8) {
         a.symbol_face = ui.FACE_USER+6u8
     }
-    let ids: Vec<vein.icons.IconId> = [.LayoutLeft, .PowerShell, .Terminal, .Plus, .Close, .Folder, .File, .GitBranch, .Clock, .ChevronDown, .ChevronRight, .ChevronUp, .Refresh, .LinkHorizontal, .Maximize, .Copy]
-    for id in ids {
-        a.icons.main.push(win.upload_image(vein.icons.tint_rgba(id,a.theme.text_main).view_of(),32,32))
-        a.icons.sub.push(win.upload_image(vein.icons.tint_rgba(id,a.theme.text_sub).view_of(),32,32))
-        a.icons.indicator.push(win.upload_image(vein.icons.tint_rgba(id,if id == .LinkHorizontal { a.theme.sync_color } else if id == .Maximize { a.theme.text_main } else { a.theme.fg_overlay_5 }).view_of(),32,32))
+    a.shortcut_widths.clear()
+    let shortcuts: Vec<str> = [
+        "Ctrl Shift T", "Ctrl Alt T", "Ctrl ,", "Ctrl Shift C",
+        "Ctrl Alt Shift C", "Ctrl Shift F", "Ctrl Shift B",
+        "Ctrl Shift ↑", "Ctrl Shift ↓",
+    ]
+    for sc in shortcuts {
+        a.shortcut_widths.push((sc.clone(), win.measure_text(sc, 11.0, a.ui_face, "")))
     }
+    reload_chrome_icons(mut a, mut win)
 }
 
 priv fn measure_chrome(mut a: AppState,mut win: ui.Window) needs { ui.WindowHost } {
@@ -205,8 +229,14 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
     if !win.is_open() { std.sys.Stdio.eprintln("Unable to open Vein"); return 1u8 }
     if !vein.winchrome.Native.attach() { win.close(); return 1u8 }
     let a = new(cfg,cli,true,start)
-    if a.sessions[0].cwd.is_empty() { a.sessions[0].cwd = std.sys.cwd() ?? "." }
+    if a.home_dir.is_empty() { a.home_dir = vein.config.default_home_dir().replace("\\","/") }
+    if a.sessions[0].cwd.is_empty() { a.sessions[0].cwd = a.home_dir.clone() }
     a.sessions[0].cwd = a.sessions[0].cwd.replace("\\","/")
+    a.sessions[0].blocks.cwd = a.sessions[0].cwd.clone()
+    a.shells = vein.shells.detect_installed_shells()
+    if vein.config.launch_configs_dir() is .Some(dir) {
+        a.launch_configs = vein.config.load_launch_configs_in(dir)
+    }
     load_chrome(mut a,mut win)
     let last_clock = 0u64
     let git_dir = ""
@@ -302,11 +332,119 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
                 .Err(_) => ()
             }
         }
+        if a.theme_reload_icons {
+            reload_chrome_icons(mut a, mut win)
+            a.dirty = true
+        }
+        if a.refresh_worktrees_request {
+            a.refresh_worktrees_request = false
+            a.worktrees = if a.git_info is .Some(_) { vein.git.list_worktrees(cwd) } else { Vec.new() }
+            a.dirty = true
+        }
+        if a.refresh_launch_configs_request {
+            a.refresh_launch_configs_request = false
+            if vein.config.launch_configs_dir() is .Some(dir) {
+                a.launch_configs = vein.config.load_launch_configs_in(dir)
+            }
+            a.dirty = true
+        }
+        if a.create_sample_config_request {
+            a.create_sample_config_request = false
+            if vein.config.launch_configs_dir() is .Some(dir) {
+                if vein.config.ensure_sample_launch_config(dir) is .Some(path) {
+                    a.launch_configs = vein.config.load_launch_configs_in(dir)
+                    a.open_file_request = .Some(path)
+                    a.toast = "Created sample tab config"
+                    a.toast_until = now + 2200000000u64
+                }
+            }
+            a.dirty = true
+        }
+        if a.open_configs_dir_request {
+            a.open_configs_dir_request = false
+            if vein.config.launch_configs_dir() is .Some(dir) {
+                try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("Unable to create launch configs directory") }
+                a.open_file_request = .Some(dir)
+            }
+        }
+        if a.open_logs_request {
+            a.open_logs_request = false
+            if vein.config.log_file_path() is .Some(log_path) {
+                try {
+                    let parent = std.path.parent_in(std.path.host_flavor(), log_path)?
+                    if !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
+                    if !std.sys.Fs.exists(log_path)? {
+                        std.sys.write_text(log_path, "Vein terminal session log\n")?
+                    }
+                    a.open_file_request = .Some(log_path)
+                } catch {
+                    std.sys.IoError { .. } => std.sys.Stdio.eprintln("Unable to prepare Vein log file")
+                    std.NotFound { .. } => std.sys.Stdio.eprintln("Unable to resolve Vein log directory")
+                }
+            }
+        }
+        if a.open_file_request.clone() is .Some(path) {
+            a.open_file_request = .None
+            try { ui.desktop.reveal_file(path)? } catch {
+                ui.desktop.Error.Unsupported => std.sys.Stdio.eprintln("Unable to reveal file")
+                ui.desktop.Error.InvalidUrl { .. } => std.sys.Stdio.eprintln("Unable to reveal file")
+                ui.desktop.Error.InvalidInput { .. } => std.sys.Stdio.eprintln("Unable to reveal file")
+                ui.desktop.Error.Failed { .. } => std.sys.Stdio.eprintln("Unable to reveal file")
+            }
+        }
+        if a.reload_config_request {
+            a.reload_config_request = false
+            if a.config_path is .Some(path) {
+                let loaded = vein.config.load_or_create_at(path)
+                let prev_theme = a.config.appearance.theme
+                a.config = loaded.clone()
+                a.persisted_config = loaded
+                a.font_size = a.config.appearance.font_size
+                a.default_font_size = a.config.appearance.font_size
+                a.dim_inactive_panes = a.config.appearance.dim_inactive_panes
+                a.focus_pane_on_hover = a.config.appearance.focus_pane_on_hover
+                let next_theme = a.config.appearance.theme
+                if next_theme != prev_theme {
+                    apply_theme_live(mut a, next_theme)
+                }
+                apply_all_sessions_config(mut a)
+                a.config_dirty = false
+                a.toast = "Configuration reloaded"
+                a.toast_until = now + 2000000000u64
+                a.dirty = true
+            }
+        }
+        if a.create_worktree_request.clone() is .Some(branch) {
+            a.create_worktree_request = .None
+            if a.git_info is .Some(info) {
+                let target = vein.git.suggested_worktree_dir(info.repo_root, branch)
+                if vein.git.create_worktree(info.repo_root, branch, target) is .Some(err) {
+                    a.worktree_error = err
+                } else {
+                    a.popup = .None
+                    a.worktree_branch_input = ""
+                    a.worktree_error = ""
+                    a.worktrees = vein.git.list_worktrees(cwd)
+                    let sh = a.config.terminal.shell.clone()
+                    let kind: vein.shells.ShellKind = if sh is .Some(p) { vein.shells.classify_shell(p) } else { .Default }
+                    open_tab_with(mut a, target.replace("\\", "/"), sh, kind)
+                    a.toast = "Created worktree $branch"
+                    a.toast_until = now + 2500000000u64
+                }
+            } else {
+                a.worktree_error = "Not in a Git repository"
+            }
+            a.dirty = true
+        }
         update_tree(mut a,cwd)
         let maxed = vein.winchrome.Native.maximized()
         if maxed != a.window_maximized { a.window_maximized = maxed; a.dirty = true }
-        let strip_info = tab_strip(a)
-        vein.winchrome.Native.span(strip_info.plus+24.0,strip_info.badges)
+        if !(a.popup is .None) {
+            vein.winchrome.Native.span(0.0, 0.0)
+        } else {
+            let strip_info = tab_strip(a)
+            vein.winchrome.Native.span(strip_info.plus+44.0,strip_info.badges)
+        }
         desktop(mut a,mut win,!options.verify && !options.bench_exit)
         if a.dirty {
             measure_chrome(mut a,mut win)

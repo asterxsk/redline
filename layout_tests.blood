@@ -171,3 +171,37 @@ test "bulk close returns all pane IDs and keeps active tab" {
     assert other.len() == 2 && other[0] == 1 && other[1] == 6
     assert w.tabs.len() == 1 && w.tabs[0].id == 2 && w.active_tab == 0
 }
+
+test "tab group assignment and lookup" {
+    let w = WorkspaceLayout.new()
+    let _ = new_tab(mut w)
+    let _ = new_tab(mut w)
+    let id = create_tab_group(mut w, "Work")
+    assert id == 1
+    assert group_for_tab(w, 0) is .None
+    assert group_for_tab(w, 1) == .Some(TabGroup { id, name: "Work", color_idx: 0 })
+    set_tab_group(mut w, 1, .None)
+    assert group_for_tab(w, 1) is .None
+    assert group_for_tab(w, 2) is .None
+}
+
+test "tab group default names and color rotation" {
+    let w = WorkspaceLayout.new()
+    for i in 0..7 {
+        let id = create_tab_group(mut w, "   ")
+        assert w.groups[i].name == "Group $id"
+        assert w.groups[i].color_idx == (i % 6).to_u8()
+    }
+}
+
+test "tab group survives until its last tab closes" {
+    let w = WorkspaceLayout.new()
+    let _ = new_tab(mut w)
+    let id = create_tab_group(mut w, "Work")
+    let _ = new_tab(mut w)
+    set_tab_group(mut w, 1, .Some(id))
+    let _ = close_tab(mut w, 0)
+    assert group_for_tab(w, 0) is .Some
+    let _ = close_tab(mut w, 0)
+    assert w.groups.is_empty()
+}

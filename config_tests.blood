@@ -215,3 +215,37 @@ test "validate_shell accepts valid executables and rejects missing shells or dir
         assert validate_shell(known) == .None
     }
 }
+
+test "directory names distinguish home and descendants" {
+    assert is_same_dir("C:\\Users\\me\\", "C:/Users/me")
+    assert is_same_dir("/Home", "/home") == (std.os.target_os() == 2u8)
+    assert display_dir_name("/home/me/", "/home/me") == "~"
+    assert display_dir_name("/home/me/src/", "/home/me") == "src"
+    assert display_dir_name("/", "/home") == "/"
+    assert display_dir_name("C:\\", "C:/Users") == "C:/"
+    provide { std.sys.Host, std.sys.FsSys } {
+        let home = default_home_dir()
+        assert !home.is_empty()
+        assert display_dir_name(home, home) == "~"
+    }
+}
+
+test "sample launch config preserves edits and ignores malformed files" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("vein-launch")?
+        defer { tmp.close_quiet() }
+        let dir = std.path.join(tmp.path(), "configs")
+        assert load_launch_configs_in(dir).is_empty()
+        let path = ensure_sample_launch_config(dir).unwrap_or("")
+        assert !path.is_empty()
+        let sample = load_launch_configs_in(dir)
+        assert sample.len() == 1 && sample[0].name == "Sample"
+        std.sys.write_text(path, "name = \"Work\"\ncwd = \"/tmp\"\nshell = \"sh\"\n")?
+        std.sys.write_text(std.path.join(dir, "bad.toml"), "[bad")?
+        assert ensure_sample_launch_config(dir) == .Some(path.clone())
+        let configs = load_launch_configs_in(dir)
+        assert configs.len() == 1
+        assert configs[0].name == "Work" && configs[0].path == path
+        assert configs[0].cwd == .Some("/tmp") && configs[0].shell == .Some("sh")
+    }
+}

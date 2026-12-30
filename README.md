@@ -6,9 +6,10 @@ Vein implements concrete terminal features only — tabs, recursive split panes,
 
 ## Features
 
-- **Native Performance & Custom Chrome:** Built in Blood `0.0.26` with Direct3D 12 + DirectWrite rendering, native Windows ConPTY (`pwsh`, `powershell.exe`, `cmd.exe`), frameless Windows 11 chrome with custom Segoe Fluent window controls, and zero console window flash (`SUBSYSTEM:WINDOWS`).
-- **Tabs, Split Panes & Files Sidebar:** Flat bordered multi-tab bar with overflow chevrons, recursive horizontal/vertical splits with minimal pane headers and active corner indicator, draggable split dividers, pane maximize/restore and synchronized input tab indicators, collapsible local files sidebar (`Ctrl+Shift+B`), and bottom context chips (CWD, Git status, clock).
-- **Segmented Command Blocks:** Visually separated command blocks with vertical padding and crisp dividers, automatic PowerShell OSC 133 tracking (plus Enter-key fallback for unmarked shells like `cmd.exe`), `clear` preserved in its own block, failed-command left error bar and tint, hover metadata with one-click Copy, block selection, scrolling, block-scoped Find, and direct output copy.
+- **Native Performance & Custom Chrome:** Built in Blood `0.0.26` with Direct3D 12 + DirectWrite rendering, native Windows ConPTY (`pwsh`, `powershell.exe`, Git Bash, `cmd.exe`, WSL), default home directory (`~`) startup, frameless Windows 11 chrome with custom Segoe Fluent window controls, and zero console window flash (`SUBSYSTEM:WINDOWS`).
+- **Multi-Shell Launcher, Tabs, Split Panes & Files Sidebar:** Flat bordered multi-tab bar with overflow chevrons, `+ v` session launcher (detected shells, Git worktrees, local TOML tab launch configs, colored tab groups, and reopen closed session), recursive horizontal/vertical splits with minimal pane headers and active corner indicator, draggable split dividers, pane maximize/restore and synchronized input tab indicators, collapsible local files sidebar (`Ctrl+Shift+B`), and bottom context chips (CWD, clickable Git status/worktree chip, clock).
+- **Interactive Settings & Configuration:** Top-right Settings gear menu (`Ctrl+,`) with live theme, default shell, font family/size, cursor shape, and behavior toggles, Keyboard Shortcuts reference modal, `settings.toml` reload, and Vein log viewer.
+- **Segmented Command Blocks:** Visually separated command blocks with vertical padding and crisp dividers, automatic PowerShell OSC 133 tracking (plus Enter-key fallback for unmarked shells like `cmd.exe`), selectable `clear` block preservation, full-width selected block highlight, failed-command left error bar and tint, hover metadata with one-click Copy and `⋮` block context menu (bookmark, copy prompt/command/output, filter, find within block, reinput, open CWD), block selection, scrolling, block-scoped Find, and direct output copy.
 - **Pane- & Block-Scoped Find:** Floating top-right incremental literal (Unicode case-folding) and regex search, match counter, clean `Block` scope pill, undo history, and keyboard/mouse query editing while keeping global workspace shortcuts active.
 - **Modern Terminal Emulation:** 256-color and 24-bit truecolor, Unicode wide characters and grapheme clusters, Nerd Font glyph support, `DECSCUSR` cursor shapes & blink, alternate screen (`?1049h/l`) with primary buffer restoration, bracketed paste (`?2004h/l`), Kitty keyboard protocol progressive enhancement, and SGR mouse reporting with `Shift` bypass.
 - **OSC Protocols & Links:** OSC 0/2 tab and OS window titles, OSC 7 working directory tracking, OSC 8 hyperlinks, write-only OSC 52 clipboard (read queries rejected by default), hover preview pill, and `Ctrl+Click` for URLs and absolute/relative file paths.
@@ -19,6 +20,7 @@ Vein implements concrete terminal features only — tabs, recursive split panes,
 | Category | Shortcut | Action |
 | :--- | :--- | :--- |
 | **Tabs** | `Ctrl+Shift+T` | New tab |
+| | `Ctrl+Alt+T` | Reopen closed session |
 | | `Ctrl+Shift+W` | Close active pane / tab (exits on last pane) |
 | | `Ctrl+Tab` / `Ctrl+PgDn` | Next tab |
 | | `Ctrl+Shift+Tab` / `Ctrl+PgUp` | Previous tab |
@@ -31,7 +33,8 @@ Vein implements concrete terminal features only — tabs, recursive split panes,
 | | `Ctrl+Alt+Arrow` | Spatial pane focus |
 | | `Ctrl+Shift+Enter` | Maximize / restore active pane |
 | | `Ctrl+Alt+I` | Toggle synchronized input across tab panes |
-| | `Ctrl+Shift+B` | Toggle files sidebar |
+| | `Ctrl+Shift+B` | Toggle files sidebar (or bookmark selected block) |
+| | `Ctrl+,` | Open / close Settings modal |
 | **Find** | `Ctrl+Shift+F` | Open Find (block-scoped when a block is selected) |
 | | `Alt+C` / `Alt+R` | Toggle case sensitivity / regex |
 | | `Enter` / `Shift+Enter` | Next / previous match |

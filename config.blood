@@ -360,3 +360,98 @@ pub fn parse_cli_args(args: [str]) -> CliArgs {
     }
     cli
 }
+
+pub fn env_home_dir() -> Option<str> needs { std.sys.Env } {
+    if std.os.target_os() == 2u8 {
+        let profile = std.sys.Env.var("USERPROFILE").unwrap_or("")
+        if !profile.is_empty() { return .Some(profile) }
+        let drive = std.sys.Env.var("HOMEDRIVE").unwrap_or("")
+        let path = std.sys.Env.var("HOMEPATH").unwrap_or("")
+        if !drive.is_empty() && !path.is_empty() { return .Some("$drive$path") }
+    }
+    let home = std.sys.Env.var("HOME").unwrap_or("")
+    if !home.is_empty() { return .Some(home) }
+    .None
+}
+
+pub fn default_home_dir() -> str needs { std.sys.Env, std.sys.FsSys } {
+    if env_home_dir() is .Some(dir) { return dir }
+    std.sys.cwd() ?? "."
+}
+
+priv fn normalized_dir(dir: str) -> str {
+    let path = dir.replace("\\", "/")
+    while path.len() > 1 && path.ends_with("/") {
+        if path.len() == 3 && path.ends_with(":/") { break }
+        path = path[0..path.len()-1].clone()
+    }
+    path
+}
+
+pub fn is_same_dir(a: str, b: str) -> bool {
+    let left = normalized_dir(a)
+    let right = normalized_dir(b)
+    if std.os.target_os() == 2u8 { return left.lower() == right.lower() }
+    left == right
+}
+
+pub fn display_dir_name(cwd: str, home: str) -> str {
+    if cwd.is_empty() { return "/" }
+    if is_same_dir(cwd, home) { return "~" }
+    let path = normalized_dir(cwd)
+    if path.ends_with("/") { return path }
+    let parts = path.split("/")
+    parts[parts.len()-1].clone()
+}
+
+pub fn launch_configs_dir() -> Option<str> needs { std.sys.Env } {
+    if std.os.target_os() == 2u8 {
+        let dir = std.sys.Env.var("LOCALAPPDATA").unwrap_or("")
+        if !dir.is_empty() { return .Some("$dir\\vein\\launch_configs") }
+    } else {
+        let home = std.sys.Env.var("HOME").unwrap_or("")
+        if !home.is_empty() { return .Some(std.path.join(home, ".config/vein/launch_configs")) }
+    }
+    .None
+}
+
+pub fn log_file_path() -> Option<str> needs { std.sys.Env } {
+    let dir = std.sys.Env.var("LOCALAPPDATA").unwrap_or("")
+    if dir.is_empty() { return .None }
+    .Some("$dir\\vein\\logs\\vein.log")
+}
+
+@derive(Eq, Show)
+pub struct LaunchConfig {
+    pub name: str,
+    pub cwd: Option<str>,
+    pub shell: Option<str>,
+    pub path: str,
+}
+
+pub fn load_launch_configs_in(dir: str) -> Vec<LaunchConfig> needs { std.sys.Fs } {
+    let configs = Vec.new<LaunchConfig>()
+    let entries = std.sys.Fs.list(dir) ?? []
+    for entry in entries {
+        if entry.kind != .File || !entry.name.lower().ends_with(".toml") { continue }
+        let path = std.path.join(dir, entry.name)
+        let text = std.sys.Fs.read_text(path) ?? ""
+        let root = try { toml.parse(text)? } catch { toml.Error { .. } => continue }
+        if root.get_str("name") is .Some(name) {
+            if name.trim().is_empty() { continue }
+            configs.push(LaunchConfig { name: name, cwd: root.get_str("cwd"), shell: root.get_str("shell"), path: path })
+        }
+    }
+    configs
+}
+
+pub fn ensure_sample_launch_config(dir: str) -> Option<str> needs { std.sys.Fs } {
+    let path = std.path.join(dir, "sample.toml")
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        if !std.sys.Fs.exists(path)? {
+            std.sys.write_text(path, "name = \"Sample\"\n# cwd = \"C:/Projects\"\n# shell = \"pwsh.exe\"\n")?
+        }
+        .Some(path)
+    } catch { std.sys.IoError { .. } => .None }
+}

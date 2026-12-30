@@ -12,6 +12,11 @@ priv struct BlockLayout {
     row_offsets: Vec<f32>, spans: Vec<Span>, cleared_block_y: f32, header: bool
 }
 
+@derive(Copy)
+priv struct BlockHit {
+    is_cleared: bool, block_idx: u64, top: f32, bottom: f32
+}
+
 priv fn block_layout(s: vein.session.PaneSession,h: f32) -> BlockLayout {
     let m = s.pane.metrics
     let rows = s.pane.term.rows()
@@ -59,6 +64,27 @@ priv fn block_layout(s: vein.session.PaneSession,h: f32) -> BlockLayout {
     BlockLayout { row_offsets: move positions,spans: move spans,cleared_block_y: -shift,header }
 }
 
+priv fn completed_block_at(s: vein.session.PaneSession, h: f32, y: f32) -> Option<BlockHit> {
+    if s.pane.term.is_alt_screen() { return .None }
+    let layout = block_layout(s, h)
+    if layout.header && !layout.row_offsets.is_empty() {
+        let start = layout.cleared_block_y
+        let bottom = layout.row_offsets[0] - BLOCK_PAD_TOP - 1.0
+        if y >= start && y < bottom {
+            return .Some(BlockHit { is_cleared: true, block_idx: 0, top: start, bottom })
+        }
+    }
+    for span in layout.spans {
+        if y < span.top || y >= span.bottom { continue }
+        if span.index is .Some(i) {
+            if i < s.blocks.blocks.len() && s.blocks.blocks[i].end_row is .Some(_) {
+                return .Some(BlockHit { is_cleared: false, block_idx: i, top: span.top, bottom: span.bottom })
+            }
+        }
+    }
+    .None
+}
+
 priv fn copy_at(s: vein.session.PaneSession,h: f32,y: f32) -> Option<str> {
     if s.pane.term.is_alt_screen() { return .None }
     let layout = block_layout(s,h)
@@ -84,17 +110,49 @@ priv fn wash(t: vein.theme.VeinTheme,exit: Option<i32>,selected: bool,bg: ui.Col
     bg
 }
 
-priv fn decorate(a: AppState,ox: f32,oy: f32,w: f32,top: f32,bottom: f32,exit: Option<i32>,stamp: str,selected: bool,completed: bool,mut v: ui.View<u8>) {
+priv fn block_menu_is_here(a: AppState, pane_id: u64, is_cleared: bool, block_idx: u64) -> bool {
+    match a.popup {
+        .BlockMenu { pane_id: pid, block_idx: bidx, is_cleared: clr, .. } =>
+            pid == pane_id && clr == is_cleared && (is_cleared || bidx == block_idx)
+        _ => false
+    }
+}
+
+priv fn decorate(a: AppState,pane_id: u64,is_cleared: bool,block_idx: u64,ox: f32,oy: f32,w: f32,top: f32,bottom: f32,exit: Option<i32>,stamp: str,selected: bool,bookmarked: bool,completed: bool,mut v: ui.View<u8>) {
     let t = a.theme
     let failed = exit.unwrap_or(0) != 0
-    if selected || failed { fill(mut v,"bar",0.0,top.max(0.0),if selected { 3.0 } else { 4.0 },bottom-top.max(0.0),if selected { t.accent } else { t.error }) }
-    if !completed || top < -8.0 || !over(a,ox,oy+top,w,bottom-top) { return }
-    if exit is .Some(code) {
-        if w >= 190.0 { label(mut v,"exit",w-146.0,top+12.0,56.0,"Exit $code",if failed { t.error } else { t.text_sub },11.0,a.ui_face) }
+    if failed && !selected {
+        fill(mut v,"bar",0.0,top.max(0.0),4.0,bottom-top.max(0.0),t.error)
     }
-    if w >= 100.0 { label(mut v,"time",w-82.0,top+12.0,42.0,stamp,t.text_sub,11.0,a.ui_face) }
-    if over(a,ox+w-36.0,oy+top+8.0,24.0,24.0) { fill(mut v,"hover",w-36.0,top+8.0,24.0,24.0,t.surface_3,4.0) }
-    icon(mut v,"copy",w-31.0,top+13.0,14.0,a.icons.sub,.Copy)
+    if selected && !is_cleared && bottom >= 1.0 {
+        fill(mut v,"sel_div",0.0,bottom,w,1.0,t.block_selected_divider)
+    }
+    if !completed || top < -8.0 { return }
+    let hovered = (a.popup is .None) && over(a,ox,oy+top,w,bottom-top)
+    let menu_open = block_menu_is_here(a,pane_id,is_cleared,block_idx)
+    if bookmarked && !hovered && !menu_open {
+        let bx = if selected { w-58.0 } else { w-32.0 }
+        if a.icons.bookmark_accent is .Some(img) {
+            let g = at(mut v,"bm_pin",bx,top+12.0,13.0,13.0)
+            v.image("image",ui.Size { w: 13.0, h: 13.0 },img)
+            v.end(move g)
+        } else {
+            icon(mut v,"bm_pin",bx,top+12.0,13.0,a.icons.main,.Bookmark)
+        }
+    }
+    if hovered || menu_open {
+        if hovered {
+            if exit is .Some(code) {
+                if w >= 220.0 { label(mut v,"exit",w-174.0,top+12.0,56.0,"Exit $code",if failed { t.error } else { t.text_sub },11.0,a.ui_face) }
+            }
+            if w >= 130.0 { label(mut v,"time",w-110.0,top+12.0,42.0,stamp,t.text_sub,11.0,a.ui_face) }
+            if over(a,ox+w-64.0,oy+top+8.0,24.0,24.0) { fill(mut v,"copy_hv",w-64.0,top+8.0,24.0,24.0,t.surface_3,4.0) }
+            icon(mut v,"copy",w-59.0,top+13.0,14.0,a.icons.sub,.Copy)
+        }
+        let dots_hot = menu_open || over(a,ox+w-38.0,oy+top+8.0,24.0,24.0)
+        if dots_hot && !menu_open { fill(mut v,"dots_hv",w-38.0,top+8.0,24.0,24.0,t.surface_3,4.0) }
+        icon(mut v,"dots",w-33.0,top+13.0,14.0,if dots_hot { a.icons.main } else { a.icons.sub },.DotsVertical)
+    }
 }
 
 priv fn segmented(a: AppState,s: vein.session.PaneSession,layout: BlockLayout,ox: f32,oy: f32,w: f32,h: f32,bg: ui.Color,mut v: ui.View<u8>) {
@@ -106,14 +164,15 @@ priv fn segmented(a: AppState,s: vein.session.PaneSession,layout: BlockLayout,ox
             let start = layout.cleared_block_y
             let bottom = layout.row_offsets[0]-BLOCK_PAD_TOP-1.0
             if bottom >= 0.0 {
-                fill(mut v,"saved",0.0,start.max(0.0),w,bottom-start.max(0.0),wash(t,cb.exit_code,false,bg))
+                let csel = s.selected_cleared
+                fill(mut v,"saved",0.0,start.max(0.0),w,bottom-start.max(0.0),wash(t,cb.exit_code,csel,bg))
                 let y = start+BLOCK_PAD_TOP
                 let lines = cb.text.split("\n")
                 for j in 0..lines.len() {
                     if y >= 0.0 { label(mut v,"saved$j",m.pad_x,y,w-2.0*m.pad_x,lines[j],t.text,a.font_size,a.mono_face) }
                     y += m.cell_h
                 }
-                decorate(a,ox,oy,w,start,bottom,cb.exit_code,cb.timestamp,false,true,mut v)
+                decorate(a,s.pane_id,true,0,ox,oy,w,start,bottom,cb.exit_code,cb.timestamp,csel,cb.bookmarked,true,mut v)
             }
         }
     }
@@ -121,19 +180,26 @@ priv fn segmented(a: AppState,s: vein.session.PaneSession,layout: BlockLayout,ox
         if span.bottom < 0.0 || span.top >= h { continue }
         let r = span.first
         let group = at(mut v,"segment$r",0.0,0.0,w,h)
-        let selected = span.index is .Some(_) && s.blocks.selected == span.index
+        let selected = !s.selected_cleared && span.index is .Some(_) && s.blocks.selected == span.index
         let exit: Option<i32> = .None
         let stamp = ""
         let done = false
+        let bookmarked = false
+        let bidx = 0u64
         if span.index is .Some(i) {
+            bidx = i
             exit = s.blocks.blocks[i].exit_code
             stamp = s.blocks.blocks[i].timestamp.clone()
             done = s.blocks.blocks[i].end_row is .Some(_)
+            bookmarked = s.blocks.blocks[i].bookmarked
         }
         let color = wash(t,exit,selected,bg)
         let visible_top = span.top.max(0.0)
         fill(mut v,"background",0.0,visible_top,w,span.bottom-visible_top,color)
-        if span.top >= 1.0 && (r > 0 || layout.header) { fill(mut v,"line",0.0,span.top-1.0,w,1.0,t.outline) }
+        if span.top >= 1.0 && (r > 0 || layout.header) {
+            let line_color = if layout.header && r == 0 && s.selected_cleared { t.block_selected_divider } else { t.outline }
+            fill(mut v,"line",0.0,span.top-1.0,w,1.0,line_color)
+        }
         let first = r
         while first < span.end && layout.row_offsets[first] < 0.0 { first += 1 }
         let sy = if first < span.end { layout.row_offsets[first] } else { h }
@@ -165,7 +231,7 @@ priv fn segmented(a: AppState,s: vein.session.PaneSession,layout: BlockLayout,ox
             v.end(move window)
             if m.pad_x >= 7.0 { fill(mut v,"gutter",0.0,sy,m.pad_x-2.0,height,color) }
         }
-        decorate(a,ox,oy,w,span.top,span.bottom,exit,stamp,selected,done,mut v)
+        decorate(a,s.pane_id,false,bidx,ox,oy,w,span.top,span.bottom,exit,stamp,selected,bookmarked,done,mut v)
         v.end(move group)
     }
 }

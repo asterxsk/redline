@@ -21,6 +21,13 @@ pub struct VeinTheme {
     find_active_bg: ui.Color,
     block_divider: ui.Color,
     block_selected_bg: ui.Color,
+    block_selected_divider: ui.Color,
+    menu_bg: ui.Color,
+    menu_border: ui.Color,
+    menu_sep: ui.Color,
+    menu_hover: ui.Color,
+    menu_disabled: ui.Color,
+    gear_active_fg: ui.Color,
     dim_overlay: ui.Color,
 }
 
@@ -96,7 +103,14 @@ pub fn VeinTheme.for_kind(kind: vein.config.ThemeKind) -> VeinTheme {
         find_match_bg: ui.terminal.srgb_to_ui(theme.match_bg, if kind == .Dark { 0.18 } else { 0.18 }),
         find_active_bg: ui.terminal.srgb_to_ui(theme.active_match_bg, if kind == .Dark { 0.30 } else { 0.22 }),
         block_divider: bg.mix_srgb(text, if kind == .Dark { 0.10 } else { 0.16 }),
-        block_selected_bg: accent.with_alpha(0.12),
+        block_selected_bg: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x0A2E39 } else { 0xE5F3F9 }), 1.0),
+        block_selected_divider: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x22424C } else { 0xB8DCEB }), 1.0),
+        menu_bg: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x1E1E1E } else { 0xFFFFFF }), 1.0),
+        menu_border: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x343434 } else { 0xD8D8D8 }), 1.0),
+        menu_sep: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x3A3A3A } else { 0xE0E0E0 }), 1.0),
+        menu_hover: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x2A2A2A } else { 0xF0F0F0 }), 1.0),
+        menu_disabled: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x666666 } else { 0xA0A0A0 }), 1.0),
+        gear_active_fg: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x050505 } else { 0xFFFFFF }), 1.0),
         dim_overlay: if kind == .Dark { bg.with_alpha(0.35) } else { text.with_alpha(0.08) },
     }
 }

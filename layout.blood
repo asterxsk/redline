@@ -12,16 +12,21 @@ pub enum PaneEntry { Leaf { id: u64 }, Split { dir: SplitDir, ratio: f32 } }
 
 // Preorder storage keeps each subtree contiguous and avoids recursive allocation and teardown.
 pub struct PaneNode { entries: Vec<PaneEntry> }
+@derive(Eq, Show)
+pub struct TabGroup { pub id: u64, pub name: str, pub color_idx: u8 }
 pub struct TabLayout {
-    id: u64, root: PaneNode, focused_pane: u64, maximized_pane: Option<u64>, sync_inputs: bool
+    id: u64, root: PaneNode, focused_pane: u64, maximized_pane: Option<u64>, sync_inputs: bool,
+    group_id: Option<u64> = .None
 }
 pub struct WorkspaceLayout {
-    tabs: Vec<TabLayout>, active_tab: u64, next_tab_id: u64, next_pane_id: u64
+    tabs: Vec<TabLayout>, active_tab: u64, next_tab_id: u64, next_pane_id: u64,
+    groups: Vec<TabGroup> = [], next_group_id: u64 = 1
 }
 pub struct CloseResult { removed: Vec<u64>, empty: bool }
 
 pub fn WorkspaceLayout.new() -> WorkspaceLayout {
-    WorkspaceLayout { tabs: Vec.new(), active_tab: 0, next_tab_id: 1, next_pane_id: 1 }
+    WorkspaceLayout { tabs: Vec.new(), active_tab: 0, next_tab_id: 1, next_pane_id: 1,
+        groups: Vec.new(), next_group_id: 1 }
 }
 
 pub fn new_tab(mut ws: WorkspaceLayout) -> u64 {
@@ -64,8 +69,43 @@ pub fn split_active(mut ws: WorkspaceLayout, dir: SplitDir) -> Option<u64> {
     .None
 }
 
+pub fn create_tab_group(mut ws: WorkspaceLayout, name: str) -> u64 {
+    let id = ws.next_group_id
+    ws.next_group_id += 1
+    let label = if name.trim().is_empty() { "Group $id" } else { name.clone() }
+    ws.groups.push(TabGroup { id, name: label, color_idx: ((id - 1) % 6).to_u8() })
+    if !ws.tabs.is_empty() { ws.tabs[ws.active_tab].group_id = .Some(id) }
+    id
+}
+
+priv fn set_tab_group(mut ws: WorkspaceLayout, tab_idx: u64, group_id: Option<u64>) {
+    if tab_idx < ws.tabs.len() { ws.tabs[tab_idx].group_id = group_id }
+}
+
+pub fn group_for_tab(ws: WorkspaceLayout, tab_idx: u64) -> Option<TabGroup> {
+    if tab_idx >= ws.tabs.len() { return .None }
+    let .Some(id) = ws.tabs[tab_idx].group_id else { return .None }
+    for group in ws.groups {
+        if group.id == id { return .Some(group.clone()) }
+    }
+    .None
+}
+
+priv fn remove_unused_group(mut ws: WorkspaceLayout, id: u64) {
+    for tab in ws.tabs {
+        if tab.group_id == .Some(id) { return }
+    }
+    for i in 0..ws.groups.len() {
+        if ws.groups[i].id == id {
+            let _ = ws.groups.try_remove(i)
+            return
+        }
+    }
+}
+
 pub fn close_tab(mut ws: WorkspaceLayout, tab_idx: u64) -> Vec<u64> {
     let .Some(tab) = ws.tabs.try_remove(tab_idx) else { return Vec.new() }
+    if tab.group_id is .Some(id) { remove_unused_group(mut ws, id) }
     if ws.active_tab > tab_idx || (ws.active_tab == ws.tabs.len() && ws.active_tab > 0) {
         ws.active_tab -= 1
     }

@@ -3,11 +3,11 @@ namespace vein.blocks
 @derive(Eq)
 pub struct Block {
     id: u64, prompt_row: u64, command_row: Option<u64>, output_start_row: Option<u64>,
-    end_row: Option<u64>, exit_code: Option<i32>, bookmarked: bool, timestamp: str = ""
+    end_row: Option<u64>, exit_code: Option<i32>, bookmarked: bool, timestamp: str = "", cwd: str = ""
 }
 
 pub struct BlockTracker {
-    blocks: Vec<Block>, selected: Option<u64>, marked_osc133: bool, at_prompt: bool, next_id: u64, clock: str = "00:00"
+    blocks: Vec<Block>, selected: Option<u64>, marked_osc133: bool, at_prompt: bool, next_id: u64, clock: str = "00:00", cwd: str = ""
 }
 
 pub fn BlockTracker.new() -> BlockTracker {
@@ -26,7 +26,7 @@ priv fn start(mut t: BlockTracker, row: u64) {
         }
     }
     t.blocks.push(Block { id: t.next_id, prompt_row: row, command_row: .Some(row),
-        output_start_row: .None, end_row: .None, exit_code: .None, bookmarked: false })
+        output_start_row: .None, end_row: .None, exit_code: .None, bookmarked: false, cwd: t.cwd.clone() })
     t.next_id += 1
 }
 
@@ -222,4 +222,82 @@ priv fn copy_rows(term: vt.Terminal, first: u64, end: u64) -> str {
         else { result.push(term.row_text(i - sb)) }
     }
     result
+}
+
+pub fn select_index(mut t: BlockTracker, idx: u64) -> bool {
+    if idx >= t.blocks.len() { return false }
+    t.selected = .Some(idx)
+    true
+}
+
+pub fn toggle_bookmark(mut t: BlockTracker, idx: u64) -> bool {
+    if idx >= t.blocks.len() { return false }
+    let value = !t.blocks[idx].bookmarked
+    t.blocks[idx].bookmarked = value
+    value
+}
+
+pub fn toggle_selected_bookmark(mut t: BlockTracker) -> bool {
+    let .Some(idx) = t.selected else { return false }
+    toggle_bookmark(mut t, idx)
+}
+
+pub fn extract_prompt_and_command_from_line(line: str) -> (str, str) {
+    let end: u64 = 0
+    if line.starts_with("PS ") {
+        let pos = line.find(">") ?? line.len()
+        if pos < line.len() { end = pos + 1 }
+    } else {
+        for marker in ["❯ ", "➜ ", "> ", "$ ", "# "] {
+            let offset: u64 = 0
+            while offset < line.len() {
+                let pos = line.find_from(marker, offset) ?? line.len()
+                if pos == line.len() { break }
+                offset = pos + marker.len()
+                if offset - 1 > end { end = offset - 1 }
+            }
+        }
+    }
+    (line[0..end].clone().trim(), line[end..line.len()].clone().trim())
+}
+
+priv fn block_input(term: vt.Terminal, block: Block) -> (str, str) {
+    let input = block.clone()
+    let last = block.command_row.unwrap_or(block.prompt_row)
+    if block.output_start_row is .Some(start) {
+        if start > block.prompt_row { last = start - 1 }
+    }
+    input.end_row = .Some(last)
+    let lines = extract_terminal_text(term, input, false).split("\n")
+    let prompt = ""
+    let command = ""
+    for i in 0..lines.len() {
+        let (prefix, rest) = extract_prompt_and_command_from_line(lines[i])
+        if !prefix.is_empty() {
+            if !prompt.is_empty() { prompt.push("\n") }
+            prompt.push(prefix)
+            command = rest
+        } else if prompt.is_empty() && i + 1 < lines.len() {
+            prompt = rest
+        } else {
+            if !command.is_empty() { command.push("\n") }
+            command.push(rest)
+        }
+    }
+    (prompt, command)
+}
+
+pub fn extract_block_prompt(term: vt.Terminal, block: Block) -> str {
+    let (prompt, command) = block_input(term, block)
+    prompt
+}
+
+pub fn extract_block_command(term: vt.Terminal, block: Block) -> str {
+    let (prompt, command) = block_input(term, block)
+    command
+}
+
+pub fn block_has_output(term: vt.Terminal, block: Block) -> bool {
+    if block.output_start_row is .None { return false }
+    !extract_terminal_text(term, block, true).trim().is_empty()
 }
