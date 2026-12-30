@@ -20,11 +20,13 @@ ffmpeg -y -i $master -c:v libx264 -threads 6 -preset medium -crf 21 -c:a copy -m
 - 00:00–00:04 — The dial from the app icon follows the engine rise. A cut on the needle sweep brings up the first command.
 - 00:04–00:24 — Follow a Git command through its block, the search results, the shell launcher and synchronized panes.
 - 00:24–00:32 — Open a folder, preview a URL, run a full-screen color study and bookmark its command.
-- 00:32–00:43 — Change the theme, search settings and customize the sidebar and bottom bar.
+- 00:32–00:43 — Search for the cursor setting, switch to a beam, move the sidebar and customize the bottom bar.
 - 00:43–00:50 — Compare executable size and time to a visible prompt.
-- 00:50–00:56 — Pull back from the Git branch to the workspace and finish on the original tachometer icon.
+- 00:50–00:56 — Pull back from the Git branch to the workspace and finish on the red dial and needle.
 
-[terminal.js](terminal.js) recreates the Redline window from Windows reference captures of a staged Git project called Orbit. It lays out the window in 1280 × 712 logical units and paints glyphs and vector paths directly at the camera's current scale. The README screenshot is separate from the film. The edit condenses the workflow and does not represent real-time performance.
+[terminal.js](terminal.js) recreates the Redline window from Windows reference captures of a staged Git project called Orbit. Each close-up draws only the controls involved in the action. The last shot restores the full 1280 × 712 workspace. The renderer paints glyphs and vector paths at the camera's current scale. The README screenshot is separate from the film. The edit condenses the workflow and does not represent real-time performance.
+
+The app icon comes from [redline.svg](../redline.svg). Install Pillow and resvg-py and run `python scripts/gen_app_icon.py` to generate the Windows ICO and the PNG shared by the README and the film.
 
 The film includes the generated icon paths and the finished audio mix. To refresh the paths after changing the app icons, install Pillow and run `python demo/export_icons.py`. To remix the sound, install NumPy and run `python demo/make_audio.py`.
 

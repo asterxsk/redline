@@ -100,28 +100,19 @@ const drawTerminal = (() => {
     cells('  main',x,y+38);
   }
 
-  function tabs(count=1,active=0,sync=false,side=false,light=false) {
-    const edge=light?'#d3d3d3':line, fg=light?'#202020':ink;
-    const glyph=light?'#636363':gray;
-    box(0,0,1280,35,light?'white':bg);
-    if(side) pill(20,5,24,24,4,'#292929');
-    icon('layout-left',32,17,16,side?ink:glyph);
-    for(let i=0;i<count;i++){
-      const x=52+200*i, fast=i===2&&sync;
-      if(i===active) box(x,0,200,34,light?'#f3f3f3':i===2?panel:'#121212');
-      box(x,0,1,34,edge);
-      icon(fast?'link-horizontal':i===1?'settings':'powershell',x+(i===1?76:count===3?78:84),16.5,14,fast?accent:glyph);
-      const title=i===1?'Settings':count===3?(i+1)+': Orbit':'Orbit';
-      label(title,x+(i===1?88:count===3?89:95),17,12,i===active?fg:glyph);
-      if(i===2){pill(x+174,6,20,20,4,'#292929');icon('x-close',x+184,16,10)}
-    }
-    const end=52+200*count;
-    box(end-1,0,1,34,edge);box(0,34,1280,1,edge);
-    icon('plus',end+16,17,14,glyph);icon('chevron-down',end+37,17,11,glyph);
-    icon('settings',1119,17,16,glyph);
-    box(1160,17,10,1,fg);
-    c.strokeStyle=fg;c.lineWidth=1;c.strokeRect(1206.5,12.5,9,9);
-    icon('x-close',1257,17,15,fg);
+  function tabs() {
+    pill(20,5,24,24,4,'#292929');
+    icon('layout-left',32,17,16,ink);
+    box(52,0,200,34,'#121212');
+    for(const x of [52,252,451])box(x,0,1,34,line);
+    icon('powershell',136,16.5);label('Orbit',147,17);
+    icon('settings',328,16.5);label('Settings',340,17,12,gray);
+    box(0,34,1280,1,line);
+    icon('plus',468,17);icon('chevron-down',489,17,11);
+    icon('settings',1119,17,16);
+    box(1160,17,10,1,ink);
+    c.strokeStyle=ink;c.lineWidth=1;c.strokeRect(1206.5,12.5,9,9);
+    icon('x-close',1257,17,15,ink);
   }
 
   function header(x,y,w,active) {
@@ -133,12 +124,11 @@ const drawTerminal = (() => {
   }
 
   function blocks(name) {
-    const find=name==='find', selected=['selected','find','block','worktrees'].includes(name);
-    tabs();
+    const find=name==='find', selected=name==='selected'||find;
     prompt(8,82,17);command(8,102,'git status --short',17);status(8,124,17);
-    box(0,172,1280,1,panel);
+    box(-10,172,1290,1,panel);
     if(name==='status'){prompt(8,220,17);command(8,242);box(28,232,11,21,accent);return}
-    if(selected)box(0,172,1280,162,selection);
+    if(selected)box(-10,172,1290,162,selection);
     if(find) for(const [x,y] of [[8,210],[59,253],[79,274]])box(x,y,51,21,'#75502a');
     prompt(8,220,17);command(8,242,'git diff --stat',17);
     for(const [i,file] of ['src/orbit.blood','tests/orbit_tests.blood'].entries()){
@@ -147,8 +137,7 @@ const drawTerminal = (() => {
       cells('+',304,y,17,'#a7e758');cells('-',314,y,17,'#ff7048');
     }
     cells(' 2 files changed, 2 insertions(+), 2 deletions(-)',8,306,17);
-    box(0,333,1280,1,panel);
-    prompt(8,381,17);command(8,403,'',17);
+    box(-10,333,1290,1,panel);
     if(find){
       pill(760.5,44.5,499,37,6,panel,line);
       pill(765.5,48.5,331,29,5,'#121212','#303030');
@@ -158,44 +147,40 @@ const drawTerminal = (() => {
       label('1 / 3',1138,64,10,gray);
       ['chevron-down','chevron-up','x-close'].forEach((id,i)=>icon(id,1195+i*26,62,12));
     }
-    if(name==='block')blockMenu();
-    if(name==='launcher'||name==='worktrees')launcher(name==='worktrees');
   }
 
   function blockMenu() {
-    icon('dots-vertical',1254,192,14,ink);
-    pill(960.5,181.5,279,290,6,panel,line);
+    pill(960.5,181.5,279,229,6,panel,line);
     const entries=[
       [201,'Copy','Ctrl Shift C'],[227,'Copy command'],[253,'Copy output','Ctrl Alt Shift C'],
       [279,'Copy prompt'],[305,'Copy working directory'],[340,'Find within block','Ctrl Shift F'],
-      [366,'Toggle block filter'],[392,'Toggle bookmark','Ctrl Shift B'],
-      [427,'Scroll to top of block'],[453,'Scroll to bottom of block']
+      [366,'Toggle block filter'],[392,'Toggle bookmark','Ctrl Shift B']
     ];
     for(const [y,title,keys] of entries){
       label(title,974,y,12);
       if(keys)label(keys,1226,y,11,gray,400,'right');
     }
-    for(const y of [321,408])box(968,y,264,1,line);
+    box(968,321,264,1,line);
   }
 
-  function launcher(submenu) {
-    pill(277,4,24,25,4,'#292929');icon('chevron-down',289,17,11);
-    pill(248.5,31.5,267,298,6,panel,line);
+  function launcher(shells,submenu) {
+    pill(248.5,shells?31.5:197.5,267,shells?165:96,6,panel,line);
     const entries=[
       [50,'terminal','Terminal','Ctrl Shift T'],[76,'powershell','PowerShell'],
       [102,'powershell','Windows PowerShell'],[128,'git-bash','bash.exe'],
       [154,'terminal','Command Prompt'],[180,'terminal','WSL'],
       [215,'worktree','New worktree'],[241,'plus','New tab config'],
-      [276,'layers','New tab group'],[312,null,'Reopen closed session','Ctrl Alt T']
+      [276,'layers','New tab group']
     ];
     if(submenu)pill(252,202,260,26,5,'#292929');
     for(const [y,id,title,key] of entries){
-      if(id)icon(id,268,y,14,'#ddd');
-      label(title,id?284:262,y,12,id?ink:'#737373');
-      if(key)label(key,502,y,11,id?gray:'#737373',400,'right');
+      if((y<197)!==shells)continue;
+      icon(id,268,y,14,'#ddd');
+      label(title,284,y,12);
+      if(key)label(key,502,y,11,gray,400,'right');
       if(id==='worktree'||id==='plus')icon('chevron-right',498,y,11,gray);
     }
-    for(const y of [197,258,293])box(256,y,252,1,line);
+    if(!shells)box(256,258,252,1,line);
     if(submenu){
       pill(520.5,202.5,247,72,6,panel,line);
       icon('git-branch-02',540,221,14,ink);label('feature/pulse (main)',556,221);
@@ -204,34 +189,35 @@ const drawTerminal = (() => {
     }
   }
 
-  function panes(name){
-    const pair=name.startsWith('pair'), done=name==='pairdone', three=name==='three';
-    tabs(3,2,pair);
+  function panes(name,progress) {
     if(name==='one'){
-      prompt(10,78,15,true);command(10,97,'',15,true);caret(28,97);
-      box(0,179,1280,1,panel);return;
+      prompt(14,57,15,true);command(14,76,'',15,true);caret(32,76);
+      return;
     }
-    box(0,35,640,677,panel);box(639,35,1,677,'#2c2c2c');
-    if(three)box(640,35,640,321,panel);
-    header(0,35,640,false);header(640,35,640,!three);
-    prompt(10,108,15,true);
-    if(name==='two'){command(10,127,'',15,true);caret(28,127,false);caret(650,89);return}
-    command(10,127,'git branch',15,true);branches(10,146);
-    prompt(10,253);
-    prompt(650,108,15,true);
-    if(three){
-      command(10,272);caret(28,272,false);
-      command(650,127,'git branch',15,true);branches(650,146);
-      prompt(650,253);command(650,272);caret(668,272,false);
-      box(640,355,640,1,line);
-      header(640,356,640,true);prompt(650,430);command(650,449);caret(668,449);
-    }else{
-      command(10,272,'git status --short');
-      command(650,127,'git status --short',15,true);
-      if(done){
-        status(10,291);status(650,146);box(640,190,640,1,panel);
-        prompt(650,234);command(650,253);caret(668,253);
-      }else{caret(190,272,false);caret(830,127)}
+    const three=name==='three';
+    box(0,0,400,320,panel);
+    const split=three?320-160*progress:0;
+    if(three)box(400,0,400,split,panel);
+    box(399,0,1,320,line);
+    for(const [x,y] of [[0,0],[400,0],...three?[[400,160]]:[]]){
+      if(x===400&&(!three||y===160))c.globalAlpha*=r(progress,.965,1);
+      const active=x===400&&y===(three?160:0);
+      header(x,y,400,active);
+      prompt(x+14,y+61,15,true);
+      command(x+14,y+80,'',15,true);
+      caret(x+32,y+80,active);
+    }
+    if(three)box(400,split-1,400,1,line);
+  }
+
+  function synced(done,zoom) {
+    box(0,0,342,142,panel);box(341,0,1,142,line);
+    for(const x of [0,342]){
+      c.globalAlpha=x===0?1-r(zoom,0,.045):1;
+      prompt(x+17,37,15,true);
+      command(x+17,56,'git status --short',15,true);
+      if(done)status(x+17,77);
+      else caret(x+197,56,x!==0);
     }
   }
 
@@ -270,34 +256,43 @@ const drawTerminal = (() => {
     }
   }
 
-  function preview(x,y,hover=false) {
+  function preview(x,y) {
     cells('>',x,y,15,'#ff3d52');cells('Orbit',x+27,y);
     cells('/  color study',x+99,y,15,'#a09ab8');
     spectrum(x,y+27);
     cells('√',x,y+243,15,'#5ce0a3');cells('Preview ready',x+27,y+243);
     cells(url,x,y+262);
-    if(hover)box(x,y+270,315,1,accent);
   }
 
   function live(name) {
     if(name==='alt'){
-      preview(18,62);caret(0,363);return;
+      spectrum(18,58);
+      return;
     }
-    const marked=name==='bookmark';
-    prompt(10,78,15,true);command(10,97,'git status --short',15,true);status(10,115);
-    box(0,160,1280,1,panel);
-    if(marked){
-      box(0,160,1280,90,selection);
-      icon('bookmark',1228,179,13,accent);
-      pill(574,50,132,36,5,'#292929');label('Block bookmarked',640,68,12,ink,400,'center');
+    if(name==='bookmark'){
+      box(0,35,410,90,selection);
+      icon('bookmark',385,56,18,accent);
+      pill(139,139,132,36,5,'#292929');
+      label('Block bookmarked',205,157,12,ink,400,'center');
     }
-    prompt(10,205);command(10,224,'.\\live.ps1');
-    if(name==='pre'){caret(118,224);return}
-    box(0,249,1280,1,panel);prompt(10,294,15,false,true);command(10,313);caret(28,313);
+    prompt(18,71,15,true);
+    command(18,90,'.\\live.ps1',15,true);
+    if(name==='pre')caret(126,90);
   }
 
-  function cover(hover) {
-    tabs(2,0,false,true);
+  function link(hover) {
+    cells('√',20,48,15,'#5ce0a3');
+    cells('Preview ready',47,48);
+    cells(url,20,70);
+    if(hover){
+      box(20,78,315,1,accent);
+      pill(20,118,255,26,13,'#121212',line);
+      cells(url,32,131,11);
+    }
+  }
+
+  function cover(withBadges) {
+    tabs();
     files(true,true);
     box(251,35,514,643,panel);
     header(251,35,514,false);header(765,35,515,true);
@@ -305,132 +300,93 @@ const drawTerminal = (() => {
     prompt(261,234);command(261,253,'git branch');branches(261,272);
     prompt(261,380);command(261,399);caret(279,399,false);
     prompt(775,108);command(775,127,'.\\preview.ps1');
-    preview(793,164,hover);
+    preview(793,164);
     box(765,471,515,1,panel);
     prompt(775,516);command(775,535);caret(793,535);
     box(251,678,1029,1,panel);
+    if(withBadges)badges();
+  }
+
+  function badges(compact=false) {
     for(const [x,w,id,text] of [[263,61,'folder','Orbit'],[332,133,'git-branch-02','feature/pulse •2'],[473,98,'powershell','PowerShell'],[1153,115,'layers','2 panes · 15pt']]){
       const last=x>1000;
+      if(last&&compact)continue;
       pill(x+.5,685.5,w-1,20,4,'#121212',line);
       icon(id,x+12,695.5,16,last?gray:ink);
       label(text,x+23,697,13.5,last?gray:ink,last?400:600);
     }
-    if(hover){
-      pill(773.5,650.5,253,23,12,'#101010',line);
-      cells(url,785,663,11);
-    }
   }
 
-  const pages=['Appearance','Sidebar','Bottom Bar','Features','Keyboard Shortcuts','Configuration'];
-  const symbols=['layers','layout-left','terminal','settings','bookmark','folder'];
-  const subtitles=['Colors, typography, panes and tabs','Panel layout and explorer sections','Context and status chips','Sessions, scrolling and clipboard behavior','Key bindings by action'];
-  const cursor=['Cursor style','Shape of the terminal cursor',['Block','Beam','Underline']];
-  const blink=['Blinking cursor','Blink while waiting for input',true];
-  const appearance=[
-    ['Theme','Terminal and interface colors',['Dark','Light']],
-    ['Minimum text contrast','Boost low-contrast terminal text',['Off','Normal','High']],
-    ['Terminal font','Cycle through installed font families','JetBrainsMono NFM'],
-    ['Font size','Terminal text size in points',17],
-    ['Line height','Multiplier for line spacing',1.25],
-    cursor,blink,['Compact mode','Reduce block padding',false]
-  ];
-  const sidebar=[
-    ['Enable sidebar','Allow the sidebar to open',true],
-    ['Open on startup','Start with the sidebar expanded',false],
-    ['Sidebar position','Dock the sidebar to an edge',['Left','Right']],
-    ['Sidebar width','Panel width in pixels',251],
-    ['Files explorer','Show files and folders',true]
-  ];
   const options=[
     ['Default shell','Cycle through detected shells','Auto (default)'],
     ['New session directory','Choose where sessions start',['Home','Previous']],
-    ['New tab placement','Insert new tabs at this position',['End','After current']],
-    ['Scrollback lines','History retained per session',10000],
-    ['Mouse wheel scroll lines','Lines per wheel step',3]
+    ['New tab placement','Insert new tabs at this position',['End','After current']]
   ];
   const shortcuts=[
     ['New tab','Tabs','Ctrl Shift T',104],['Reopen closed session','Tabs','Ctrl Alt T',90],
-    ['Close pane or tab','Tabs','Ctrl Shift W',104],['Next tab','Tabs','Ctrl Tab / Ctrl PageDown',188],
-    ['Previous tab','Tabs','Ctrl Shift Tab / Ctrl PageUp',216]
+    ['Close pane or tab','Tabs','Ctrl Shift W',104]
   ];
 
-  function settings(name){
-    const light=name==='paper', search=name==='searched', swapped=name==='rightdock', more=name==='morechips';
-    const page={dock:1,rightdock:1,chips:2,morechips:2,options:3,shortcuts:4}[name]||0;
-    const fg=light?'#151515':ink, sub=light?'#424242':gray, edge=light?'#dbdbdb':line;
-    const base=light?'#f3f3f3':'#121212', face=light?'#e7e7e7':panel, hot=light?'#b81426':accent;
-    const rows=search?[cursor,[blink[0],blink[1],false]]:[
-      appearance,sidebar,[
-        ['Clock chip','Display the local time',false],
-        ['12-hour clock format','Use AM and PM',more],
-        ['Pane & font info chip','Show pane count and text size',more]
-      ],options,shortcuts
-    ][page];
-
-    function button(x,y,w,text,active=false){
-      const fill=active?(light&&y===131?'#a31424':hot):face;
-      pill(x+.5,y-12.5,w-1,25,5,fill,active?fill:edge);
-      label(text,x+w/2,y,12,active?'white':fg,600,'center');
-    }
-
-    if(light)box(0,0,1280,712,'white');
-    tabs(2,1,false,false,light);
-    box(231,35,1,677,light?'#eee':panel);
-    pill(14.5,48.5,203,29,6,base,search?hot:edge);
-    label(search?'cursor':'Search settings...',23,64,12,search?fg:sub);
-    if(search){
-      box(57,55,1,12,ink);
+  function settings(name) {
+    if(name==='search'){
+      pill(14.5,48.5,203,29,6,'#121212',accent);
+      label('cursor',23,64,12);
+      box(57,55,1,14,accent);
       icon('x-close',203,64,9);
+      return;
     }
-    pages.forEach((title,i)=>{
-      const current=page===i&&!search,y=109+38*i;
-      if(current){
-        pill(9,y-17,214,34,6,light?'#f5eaea':'#640f19');
-        pill(9,y-11,3,22,1,hot);
-      }
-      icon(symbols[i],26,y,14,current?fg:sub);
-      label(title,40,y,12,current?fg:sub,current?600:400);
-    });
-    label(search?'Search Results':pages[page],260,63,18,fg,600);
-    label(search?'2 matches across settings and shortcuts':subtitles[page],260,85,12,sub);
-    if(page!==4)button(916,61,104,search?'Clear search':'Reset section');
-    box(260,102,760,1,edge);
-    rows.forEach(([title,desc,value,width=190],i)=>{
-      const y=(page===2?531:131)+i*50;
-      if((light||name==='dock')&&i===0||swapped&&i===2||more&&i===2)pill(250,y-23,780,46,6,base);
-      box(260,y+24,760,1,light?'#ddd':line);
-      label(title,260,y-8,13,fg,600);
-      label(desc,260,y+9,12,sub);
+    const rows={
+      cursor:[['Cursor style','Shape of the terminal cursor',['Block','Beam','Underline']]],
+      dock:[['Sidebar position','Dock the sidebar to an edge',['Left','Right']]],
+      chips:[
+        ['Clock chip','Display the local time',false],
+        ['12-hour clock format','Use AM and PM',false],
+        ['Pane & font info chip','Show pane count and text size',false]
+      ],
+      options,shortcuts
+    };
+    const page={beam:'cursor',rightdock:'dock',morechips:'chips'}[name]||name;
+    const selected=page!==name;
+    const control=(x,y,w,text,active=false)=>{
+      const fill=active?accent:panel;
+      pill(x+.5,y-12.5,w-1,25,5,fill,active?fill:line);
+      label(text,x+w/2,y,12,ink,600,'center');
+    };
+    rows[page].forEach(([title,desc,value,width=190],i)=>{
+      const y=41+i*50;
+      if(i)box(22,y-25,516,1,line);
+      label(title,22,y-8,13,ink,600);
+      label(desc,22,y+9,12,gray);
       if(Array.isArray(value)){
         const w=value.length===2?92:70;
-        const selected=(light&&i===0||swapped&&i===2)?1:0;
-        value.forEach((v,j)=>button(1020-(value.length-j)*w,y,w,v,j===selected));
+        value.forEach((v,j)=>control(538-(value.length-j)*w,y,w,v,j===Number(selected)));
       }else if(typeof value==='boolean'){
-        pill(980,y-11,40,22,11,value?(more&&i===2?'#ed4657':hot):'#2b2b2b');
-        pill(value?1001:983,y-8,16,16,8,value?'white':'#e5e5e5');
-      }else if(typeof value==='number'){
-        button(896,y,28,'-');button(992,y,28,'+');
-        const units=value===251?' px':value===17?' pt':'';
-        label(value+units,958,y,12,fg,600,'center');
-      }else button(1020-width,y,width,value);
+        const on=selected&&i===2;
+        pill(498,y-11,40,22,11,on?accent:'#2b2b2b');
+        pill(on?519:501,y-8,16,16,8,on?'white':'#e5e5e5');
+      }else control(538-width,y,width,value);
     });
-    box(1276,67,3,435,sub);
   }
 
-  return function drawTerminal(name) {
+  return function drawTerminal(name,progress=0) {
     layer(()=>{
       c.letterSpacing='0px';
       c.fontKerning='none';
       c.textRendering='geometricPrecision';
-      box(0,0,1280,712,bg);
+      if(name!=='badges')box(-12,0,1292,712,bg);
       switch(name){
-        case 'status': case 'diff': case 'selected': case 'block':
-        case 'find': case 'launcher': case 'worktrees': return blocks(name);
-        case 'one': case 'two': case 'three': case 'pairtype': case 'pairdone': return panes(name);
-        case 'files': case 'tree': tabs(1,0,false,true);return files(name==='tree');
-        case 'cover': case 'url': return cover(name==='url');
-        case 'alt': case 'pre': case 'restore': case 'bookmark': return live(name);
-        case 'dark': case 'paper': case 'searched': case 'dock': case 'rightdock':
+        case 'status': case 'diff': case 'selected': case 'find': return blocks(name);
+        case 'block': return blockMenu();
+        case 'launcher': case 'worktrees': case 'layouts':
+          return launcher(name==='launcher',name==='worktrees');
+        case 'one': case 'two': case 'three': return panes(name,progress);
+        case 'pairtype': case 'pairdone': return synced(name==='pairdone',progress);
+        case 'files': case 'tree': return files(name==='tree');
+        case 'badges': return badges(true);
+        case 'workspace': case 'cover': return cover(name==='cover');
+        case 'link': case 'url': return link(name==='url');
+        case 'pre': case 'alt': case 'restore': case 'bookmark': return live(name);
+        case 'search': case 'cursor': case 'beam': case 'dock': case 'rightdock':
         case 'chips': case 'morechips': case 'options': case 'shortcuts': return settings(name);
         default: throw new Error('Unknown terminal state '+name);
       }
