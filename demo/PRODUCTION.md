@@ -1,0 +1,56 @@
+# Redline film
+
+[Play the 56-second cut](redline-demo.mp4)
+
+## Rebuild
+
+Use Python with NumPy, FFmpeg on PATH and Bloodmotion 0.5.0. The render uses Segoe UI on Windows. Run these commands from the repository root.
+
+```powershell
+python demo/make_audio.py
+bloodmotion check demo/ --json
+$master = Join-Path $env:TEMP 'redline-master.mp4'
+bloodmotion render demo/ -o $master --fps 60 --quality high
+ffmpeg -y -i $master -c:v libx264 -threads 6 -preset medium -crf 21 -c:a copy -movflags +faststart demo/redline-demo.mp4
+```
+
+The checked-in mix lets you skip the Python step unless you change the sound. [film.js](film.js) exposes the same 3,360-frame composition to Cinetic Studio and Bloodmotion. The Cinetic frame clock drives the canvas directly. The Bloodmotion timeline seeks it through GSAP. Use the query parameter `?opening=prompt` or `?opening=type` to review the other opening studies.
+
+## Picture and sound
+
+- 00:00–00:04 — The dial from the app icon follows the engine rise. A cut on the needle sweep brings up the first command.
+- 00:04–00:24 — Follow a Git command through its block, the search results, the shell launcher and synchronized panes.
+- 00:24–00:32 — Open a folder, preview a URL, run a full-screen color study and bookmark its command.
+- 00:32–00:43 — Change the theme, search settings and customize the sidebar and bottom bar.
+- 00:43–00:50 — Compare executable size and time to a visible prompt.
+- 00:50–00:56 — Pull back from the Git branch to the workspace and finish on the original tachometer icon.
+
+The terminal images are captures from Redline on Windows. Orbit is a staged Git project. A temporary capture build drove app actions through the existing verification path. The edit animates crops, pointers, text reveals and transitions between captured states. It condenses the workflow and does not represent real-time performance.
+
+The instrumental score and isolated effects were generated for this film with OpenAI Sound. [make_audio.py](make_audio.py) mixes the two lossless sources, times the key taps, clicks and transitions, and normalizes the stereo mix.
+
+## Benchmark notes
+
+These are local results for two specific builds on one Windows x64 machine. They do not measure programming language speed.
+
+| Build | Executable bytes | Median prompt time |
+| --- | ---: | ---: |
+| Warped, Rust release-fast | 13,993,984 | 894.5 ms |
+| Redline, Blood | 4,905,984 | 809.6 ms |
+
+Both apps launched Command Prompt in the same folder on the same display. The timer started immediately before process creation. An external screen sampler waited for a dark terminal, title bar content and bright text in the expected prompt area. This includes Windows presentation and sampling delays. The two apps report internal frame timings at different stages, so the edit uses the external observation.
+
+After one warm-up each, the test alternated which app launched first in each of ten pairs. These are warm launches. The film rounds the two medians and their difference to whole milliseconds and uses decimal MB.
+
+| Pair | Warped (ms) | Redline (ms) |
+| ---: | ---: | ---: |
+| 1 | 1043.7 | 322.2 |
+| 2 | 901.9 | 403.5 |
+| 3 | 887.1 | 820.7 |
+| 4 | 938.6 | 870.2 |
+| 5 | 651.9 | 328.2 |
+| 6 | 943.8 | 843.2 |
+| 7 | 905.0 | 822.1 |
+| 8 | 655.2 | 810.6 |
+| 9 | 655.3 | 808.6 |
+| 10 | 603.8 | 410.7 |

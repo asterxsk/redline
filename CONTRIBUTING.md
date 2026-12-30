@@ -29,7 +29,7 @@ blood build
 - Add unit tests in the matching `*_tests.blood` file for every behavior change or bug fix.
 - Keep `blood check`, `blood test`, and `blood lint` passing with zero findings before opening a PR.
 - Keep commits focused and descriptive.
-- If you change CLI flags, keybindings, or configuration options, update [README.md](README.md) and [CHANGELOG.md](CHANGELOG.md).
+- If you change CLI flags, keybindings, or configuration options, update [the Redline guide](docs/guide.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Windows Installer Changes
 
