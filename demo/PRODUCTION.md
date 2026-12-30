@@ -10,7 +10,10 @@ Use FFmpeg on PATH and Bloodmotion 0.5.0. Install Segoe UI and JetBrainsMono NFM
 bloodmotion check demo/ --json
 $master = Join-Path $env:TEMP 'redline-master.mp4'
 bloodmotion render demo/ -o $master --fps 60 --quality high
-ffmpeg -y -i $master -c:v libx264 -threads 6 -preset medium -crf 21 -c:a copy -movflags +faststart demo/redline-demo.mp4
+$log = Join-Path $env:TEMP 'redline-encode'
+$params = @('-y', '-i', $master, '-c:v', 'libx264', '-threads', '8', '-preset', 'medium', '-b:v', '2090k', '-passlogfile', $log)
+ffmpeg @params -pass 1 -an -f null NUL
+ffmpeg @params -pass 2 -c:a copy -movflags +faststart demo/redline-demo.mp4
 ```
 
 [film.js](film.js) exposes the same 3,360-frame composition to Cinetic Studio and Bloodmotion. The Cinetic frame clock drives the canvas directly. The Bloodmotion timeline seeks it through GSAP. Use the query parameter `?opening=prompt` or `?opening=type` to review the other opening studies.
@@ -23,6 +26,8 @@ ffmpeg -y -i $master -c:v libx264 -threads 6 -preset medium -crf 21 -c:a copy -m
 - 00:32–00:43 — Search for the cursor setting, switch to a beam, move the sidebar and customize the bottom bar.
 - 00:43–00:50 — Compare executable size and time to a visible prompt.
 - 00:50–00:56 — Pull back from the Git branch to the workspace and finish on the red dial and needle.
+
+[backdrop.js](backdrop.js) projects two banks of curved fins behind the UI. Their spacing changes with depth, and red reflections sweep along the edges. The opening leaves extra space for the moving needle. Reflections brighten on the cuts and settle at frame 3220 for the final logo hold. All movement uses the film clock, so seeking to a frame reproduces the same lighting.
 
 [terminal.js](terminal.js) recreates the Redline window from Windows reference captures of a staged Git project called Orbit. Each close-up draws only the controls involved in the action. The last shot restores the full 1280 × 712 workspace. The renderer paints glyphs and vector paths at the camera's current scale. The README screenshot is separate from the film. The edit condenses the workflow and does not represent real-time performance.
 

@@ -18,15 +18,6 @@ function font(s,weight=600){
   c.textBaseline='middle';c.textAlign='center';
 }
 function word(txt,x,y,s,col=white,weight=600){font(s,weight);c.fillStyle=col;c.fillText(txt,x,y)}
-function field(t){
-  const g=c.createRadialGradient(960+Math.sin(.65*t)*590,1120,0,960,1050,1310);
-  g.addColorStop(0,'#981728');g.addColorStop(.52,'#331019');g.addColorStop(1,'#08080c');
-  box(0,0,W,H,g);
-  layer(()=>{
-    c.translate(960,540);c.rotate(-.43);
-    for(let i=0;i<16;i++)box(-1400,370+i*26+Math.sin(i*.32+t)*23,2800,1.5,'#ff62721a');
-  });
-}
 function caption(txt,t,a,b){
   const [s,f='']=txt.split('|'),u=out((t-a)/.34),v=r(t,b-.23,b);
   font(74);
@@ -340,7 +331,7 @@ const variant=new URLSearchParams(location.search).get('opening');
 function draw(frame){
   const t=frame/60;
   shotTime=t-cuts.filter(a=>a<=t).at(-1);
-  field(Math.min(t,53.67));
+  drawBackdrop(Math.min(t,53.67));
   if(t<3.52)opener(t,variant);
   else if(t<12)blocks(t);
   else if(t<16.6)launch(t);
