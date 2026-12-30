@@ -1,14 +1,133 @@
 namespace vein.app
 
+priv fn tab_bar_interactive(a: AppState) -> bool {
+    if a.y < 0.0 || a.y >= 34.0 { return false }
+    if a.x >= a.width - 138.0 { return true }
+    let gx = settings_gear_x(a)
+    if gx >= 56.0 && over(a, gx - 1.0, 5.0, 24.0, 24.0) { return true }
+    if a.config.sidebar.enabled && over(a, 20.0, 5.0, 24.0, 24.0) { return true }
+    let p = tab_strip(a)
+    if p.first > 0 && over(a, 52.0, 5.0, 20.0, 24.0) { return true }
+    if p.end < a.layout.tabs.len() && over(a, p.plus - 22.0, 5.0, 20.0, 24.0) { return true }
+    if a.x >= p.left && a.x < p.left + p.width * (p.end - p.first).to_f32() { return true }
+    if p.plus + 24.0 <= p.badges && over(a, p.plus, 5.0, 24.0, 24.0) { return true }
+    if p.plus + 42.0 <= p.badges && over(a, p.plus + 24.0, 5.0, 18.0, 24.0) { return true }
+    false
+}
+
+priv fn settings_cursor(a: AppState) -> ui.PointerCursor {
+    let rows = settings_rows(a)
+    let f = settings_frame(a, rows.len())
+    let box = search_rect(f)
+    if settings_hit(a, f.sx, box) {
+        if !a.settings_search.is_empty() && a.x >= f.sx + box.x + box.w - 28.0 { return .Pointer }
+        return .Text
+    }
+    for i in 0..6 {
+        if settings_hit(a, f.sx, nav_rect(f, i)) { return .Pointer }
+    }
+    if settings_has_action(a) && settings_hit(a, f.cx, header_rect(f)) { return .Pointer }
+    for i in 0..rows.len() {
+        if rows[i].control is .Keycap(_) { continue }
+        for j in 0..setting_parts(rows[i].control) {
+            if settings_hit(a, f.cx, control_rect(f, i, rows[i].control, j)) { return .Pointer }
+        }
+    }
+    .Default
+}
+
+priv fn bottom_bar_interactive(a: AppState) -> bool {
+    let bar = a.config.bottom_bar
+    if !bar.visible || a.y < a.height - 34.0 { return false }
+    let (cwd, git, shell) = left_chip_positions(a)
+    let y = a.height - CHIP_BOTTOM
+    if bar.show_cwd && a.cwd_width >= 32.0 && over(a, cwd, y, a.cwd_width, CHIP_H) { return true }
+    if bar.show_git_branch && a.git_info is .Some(_) && a.git_width >= 32.0 && over(a, git, y, a.git_width, CHIP_H) { return true }
+    if bar.show_shell && a.shell_chip_width >= 32.0 && over(a, shell, y, a.shell_chip_width, CHIP_H) { return true }
+    false
+}
+
+priv fn sidebar_interactive(a: AppState) -> bool {
+    let sx = sidebar_x(a)
+    let sw = sidebar_w(a)
+    let rows = sidebar_rows(a)
+    let width = (sw - 21.0).max(0.0)
+    for i in 0..rows.len() {
+        let y = 34.0 + i.to_f32() * SIDEBAR_ROW_H
+        if !(rows[i].item is .Header) && over(a, sx + 10.0, y, width, SIDEBAR_ROW_H) { return true }
+    }
+    if !a.config.sidebar.show_files { return false }
+    let top = files_list_y(a)
+    let by = top - 25.0
+    if over(a, sx + sw - 83.0, by, 72.0, 24.0) { return true }
+    if !a.tree.entries.is_empty() && over(a, sx + 10.0, by, (sw - 93.0).max(0.0), 25.0) { return true }
+    a.y >= top && a.y < a.height - SIDEBAR_BOTTOM_PAD && a.x >= sx + 10.0 && a.x < sx + 10.0 + width
+}
+
+priv fn popup_cursor(a: AppState) -> ui.PointerCursor {
+    match a.popup {
+        .None => .Default
+        .NewWorktreeModal => {
+            let r = centered_rect(a, WT_MODAL_W, WT_MODAL_H)
+            if over(a, r.x + 20.0, r.y + 68.0, r.w - 40.0, 30.0) { return .Text }
+            if over(a, r.x + r.w - 176.0, r.y + r.h - 40.0, 72.0, 26.0)
+                || over(a, r.x + r.w - 96.0, r.y + r.h - 40.0, 76.0, 26.0) { return .Pointer }
+            .Default
+        }
+        .Launcher => if in_rect(a, launcher_rect(a)) { .Pointer } else { .Default }
+        .WorktreeSubmenu { from_chip } =>
+            if in_rect(a, worktree_sub_rect(a, from_chip)) || (!from_chip && in_rect(a, launcher_rect(a))) { .Pointer } else { .Default }
+        .TabConfigSubmenu =>
+            if in_rect(a, tabcfg_sub_rect(a)) || in_rect(a, launcher_rect(a)) { .Pointer } else { .Default }
+        .SettingsMenu => if in_rect(a, settings_menu_rect(a)) { .Pointer } else { .Default }
+        .BlockMenu { x, y, .. } => if in_rect(a, block_menu_rect(a, x, y)) { .Pointer } else { .Default }
+    }
+}
+
 priv fn desired_cursor(a: AppState) -> ui.PointerCursor {
-    if !(a.popup is .None) || vein.layout.active_is_settings(a.layout) || in_sidebar(a) || a.y >= a.height-bottom_bar_h(a) { return .Default }
+    if a.x < 0.0 || a.y < 0.0 { return .Default }
+    if !(a.popup is .None) {
+        if a.y < 34.0 && tab_bar_interactive(a) { return .Pointer }
+        return popup_cursor(a)
+    }
+    if a.y < 34.0 { return if tab_bar_interactive(a) { .Pointer } else { .Default } }
+    if in_sidebar(a) { return if sidebar_interactive(a) { .Pointer } else { .Default } }
+    if bottom_bar_h(a) > 0.0 && a.y >= a.height - bottom_bar_h(a) {
+        return if bottom_bar_interactive(a) { .Pointer } else { .Default }
+    }
+    if vein.layout.active_is_settings(a.layout) { return settings_cursor(a) }
     let div: Option<vein.layout.SplitDivider> = if a.dragging_split is .Some(d) { .Some(d) } else { a.hovered_divider }
     if div is .Some(d) {
         return if d.dir == .Horizontal { .ResizeEW } else { .ResizeNS }
     }
-    if a.y < 34.0 { return .Default }
-    let i = index(a, active(a))
-    if i < a.sessions.len() && (a.sessions[i].pane.hover is .Some(_) || a.sessions[i].custom_hover is .Some(_)) { return .Pointer }
+    let visible = rects(a)
+    let offset = strip(visible.len())
+    for r in visible {
+        if a.x < r.x || a.x >= r.x + r.w || a.y < r.y || a.y >= r.y + r.h { continue }
+        let i = index(a, r.pane_id)
+        let x = a.x - r.x
+        let y = a.y - r.y
+        let pw = r.w - if r.x + r.w < term_x(a) + term_w(a) { 1.0 } else { 0.0 }
+        let ph = r.h - if r.y + r.h < a.height - bottom_bar_h(a) { 1.0 } else { 0.0 }
+        if a.sessions[i].find.open {
+            let f = find_frame(pw, ph, offset)
+            if over(a, r.x + f.x, r.y + f.y, f.w, f.h) {
+                let fl = find_layout(f.w)
+                let fx = x - f.x
+                return if fx >= fl.field_x && fx < fl.field_end { .Text } else { .Pointer }
+            }
+        }
+        if y < offset {
+            return if x >= pw - 26.0 && x < pw - 6.0 && y >= 5.0 && y < 25.0 { .Pointer } else { .Default }
+        }
+        if x >= pw - 64.0 && x < pw - 14.0 {
+            if completed_block_at(a.sessions[i], ph - offset, y - offset, a.config.appearance.compact_mode) is .Some(bh) {
+                if y - offset >= bh.top + 8.0 && y - offset < bh.top + 32.0 { return .Pointer }
+            }
+        }
+        if a.sessions[i].pane.hover is .Some(_) || a.sessions[i].custom_hover is .Some(_) { return .Pointer }
+        break
+    }
     .Text
 }
 
@@ -296,7 +415,10 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
     a.config_path = config_path.clone()
     // DirectWrite reserves built-in slots, so bind the terminal to user faces.
     load_terminal_font(mut a,mut win)
-    if cli.position is .Some(pos) { let _ = win.set_panel_origin(pos.0,pos.1) }
+    if cli.position is .Some(pos) {
+        let _ = win.set_panel_origin(pos.0,pos.1)
+        vein.winchrome.Native.set_pos(pos.0,pos.1)
+    }
     let scene = ui.Scene.new<u8>(a.width,a.height)
     let events = std.buf.filled<ui.engine.HostEvent>(256,ui.engine.HostEvent {kind:0,mods:0,a:0,b:0,t_ns:0})
     let done = false
@@ -325,6 +447,13 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
             desktop(mut a,mut win,!options.verify && !options.bench_exit)
         }
         if done || a.layout.tabs.is_empty() { break }
+        if vein.winchrome.Native.hover_cleared() && a.captured_pane is .None && a.dragging_split is .None && !a.find_dragging && (a.x >= 0.0 || a.y >= 0.0) {
+            a.x = -1.0
+            a.y = -1.0
+            a.hovered_divider = .None
+            clear_custom_hover(mut a)
+            a.dirty = true
+        }
         let now = ui.WindowHost.now_ns()
         let cwd = current_dir(a)
         if first || now-last_clock >= 1000000000u64 {

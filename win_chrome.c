@@ -22,6 +22,8 @@ void vein_win_stdio(void) {
 static HWND window;
 static WNDPROC previous;
 static float drag_left, drag_right;
+static bool tracking_leave = false;
+static bool hover_cleared = false;
 
 static BOOL CALLBACK find_window(HWND h, LPARAM out) {
     WCHAR name[64];
@@ -67,11 +69,30 @@ static LRESULT CALLBACK chrome(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         return p.y >= 0 && p.y < MulDiv(34, dpi, 96) &&
                x >= drag_left && x < drag_right ? HTCAPTION : HTCLIENT;
     }
+    case WM_MOUSEMOVE:
+        hover_cleared = false;
+        if (!tracking_leave) {
+            POINT cp;
+            if (GetCursorPos(&cp) && WindowFromPoint(cp) == h) {
+                TRACKMOUSEEVENT tme = {sizeof(tme), TME_LEAVE, h, 0};
+                if (TrackMouseEvent(&tme)) tracking_leave = true;
+            }
+        }
+        break;
+    case WM_MOUSELEAVE:
+        tracking_leave = false;
+        hover_cleared = true;
+        break;
+    case WM_NCMOUSEMOVE:
+        hover_cleared = true;
+        break;
     case WM_NCDESTROY: {
         WNDPROC proc = previous;
         SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)proc);
         window = NULL;
         previous = NULL;
+        tracking_leave = false;
+        hover_cleared = false;
         return CallWindowProcW(proc, h, msg, wp, lp);
     }
     }
@@ -99,12 +120,20 @@ bool vein_win_attach(void) {
 }
 
 void vein_win_set_drag_span(float left, float right) { drag_left = left; drag_right = right; }
+void vein_win_set_pos(float x, float y) {
+    if (window) SetWindowPos(window, NULL, (int)x, (int)y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
 void vein_win_minimize(void) { if (window) ShowWindow(window, SW_MINIMIZE); }
 bool vein_win_is_maximized(void) { return window && IsZoomed(window); }
 void vein_win_toggle_maximize(void) {
     if (window) ShowWindow(window, IsZoomed(window) ? SW_RESTORE : SW_MAXIMIZE);
 }
 void vein_win_close(void) { if (window) PostMessageW(window, WM_CLOSE, 0, 0); }
+bool vein_win_hover_cleared(void) {
+    if (!hover_cleared) return false;
+    hover_cleared = false;
+    return true;
+}
 #include <stdint.h>
 
 void vein_local_hhmm(uint8_t *out) {

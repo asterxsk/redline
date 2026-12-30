@@ -1387,3 +1387,50 @@ test "cleared block keeps disabled output row open and preserves clipboard" {
         close(move a)
     }
 }
+
+test "hover cursors track tabs, drag span, settings controls, bottom chips and leave state" {
+    provide { std.sys.Host, pty.PtySys, std.os.Libc } {
+        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        dispatch(mut a,.NewTab,1)
+        let p = tab_strip(a)
+        a.x = p.left + 20.0
+        a.y = 16.0
+        assert desired_cursor(a) == .Pointer
+        a.x = p.plus + 80.0
+        a.y = 16.0
+        assert desired_cursor(a) == .Default
+        a.x = p.plus + 10.0
+        a.y = 16.0
+        assert desired_cursor(a) == .Pointer
+        a.x = settings_gear_x(a) + 10.0
+        a.y = 16.0
+        assert desired_cursor(a) == .Pointer
+        a.cwd_width = 72.0
+        a.clock_width = 64.0
+        a.x = left_chip_positions(a).0 + 16.0
+        a.y = a.height - 16.0
+        assert desired_cursor(a) == .Pointer
+        a.x = a.width - 28.0
+        a.y = a.height - 16.0
+        assert desired_cursor(a) == .Default
+        open_settings_page(mut a,.Appearance)
+        let rows = settings_rows(a)
+        let f = settings_frame(a,rows.len())
+        let sb = search_rect(f)
+        a.x = f.sx + sb.x + 20.0
+        a.y = 34.0 + sb.y + 12.0
+        assert desired_cursor(a) == .Text
+        let nav = nav_rect(f,1)
+        a.x = f.sx + nav.x + 20.0
+        a.y = 34.0 + nav.y + 14.0
+        assert desired_cursor(a) == .Pointer
+        let cr = control_rect(f,0,rows[0].control,0)
+        a.x = f.cx + cr.x + 12.0
+        a.y = 34.0 + cr.y + 12.0
+        assert desired_cursor(a) == .Pointer
+        a.x = -1.0
+        a.y = -1.0
+        assert desired_cursor(a) == .Default
+        close(move a)
+    }
+}

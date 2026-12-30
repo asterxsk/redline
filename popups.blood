@@ -161,7 +161,7 @@ priv fn draw_menu_row(
         label(mut v, "sc$key", sx, y + 5.0, sc_w + 4.0, shortcut, if enabled { t.text_sub } else { t.menu_disabled }, 11.0, a.ui_face)
     }
     if has_sub {
-        icon(mut v, "sub$key", x + w - 24.0, y + 7.0, 12.0, a.icons.sub, .ChevronRight)
+        icon(mut v, "sub$key", x + w - 24.0, y + 7.0, 12.0, if hot { a.icons.main } else { a.icons.sub }, .ChevronRight)
     }
 }
 
@@ -291,9 +291,10 @@ priv fn draw_block_menu(a: AppState, anchor_x: f32, anchor_y: f32, has_output: b
 priv fn draw_pill_btn(a: AppState, mut v: ui.View<u8>, key: str, x: f32, y: f32, w: f32, h: f32, text: str, active: bool) {
     let t = a.theme
     let hot = over(a, x, y, w, h)
-    let bg = if active { t.accent } else if hot { t.surface_3 } else { t.surface_2 }
+    let bg = if active && hot { t.accent.mix_srgb(t.text, 0.14) } else if active { t.accent } else if hot { t.surface_3 } else { t.surface_2 }
+    let border = if active { bg } else if hot { t.fg_overlay_4 } else { t.menu_border }
     let fg = if active { t.gear_active_fg } else { t.text_main }
-    card(mut v, "btn$key", x, y, w, h, bg, if active { t.accent } else { t.menu_border }, 4.0)
+    card(mut v, "btn$key", x, y, w, h, bg, border, 4.0)
     let tw = (text.len().to_f32() * 6.5).min(w - 8.0)
     label(mut v, "btnt$key", x + ((w - tw) * 0.5).max(4.0), y + 4.5, w - 8.0, text, fg, 12.0, a.ui_semibold_face)
 }

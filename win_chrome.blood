@@ -4,10 +4,12 @@ pub extern service Native {
     fn stdio() = "vein_win_stdio"
     fn attach() -> bool = "vein_win_attach"
     fn span(l: f32,r: f32) = "vein_win_set_drag_span"
+    fn set_pos(x: f32,y: f32) = "vein_win_set_pos"
     fn minimize() = "vein_win_minimize"
     fn toggle() = "vein_win_toggle_maximize"
     fn maximized() -> bool = "vein_win_is_maximized"
     fn close() = "vein_win_close"
+    fn hover_cleared() -> bool = "vein_win_hover_cleared"
     fn local_hhmm(@ptr mut out: [u8]) = "vein_local_hhmm"
     fn local_ymd(@ptr mut out: [u8]) = "vein_local_ymd"
 }

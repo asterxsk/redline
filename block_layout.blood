@@ -142,8 +142,9 @@ priv fn decorate(a: AppState,pane_id: u64,is_cleared: bool,block_idx: u64,ox: f3
         }
     }
     if hovered || menu_open {
-        if over(a,ox+w-64.0,oy+top+8.0,24.0,24.0) { fill(mut v,"copy_hv",w-64.0,top+8.0,24.0,24.0,t.surface_3,4.0) }
-        icon(mut v,"copy",w-59.0,top+13.0,14.0,a.icons.sub,.Copy)
+        let copy_hot = over(a,ox+w-64.0,oy+top+8.0,24.0,24.0)
+        if copy_hot { fill(mut v,"copy_hv",w-64.0,top+8.0,24.0,24.0,t.surface_3,4.0) }
+        icon(mut v,"copy",w-59.0,top+13.0,14.0,if copy_hot { a.icons.main } else { a.icons.sub },.Copy)
         let dots_hot = menu_open || over(a,ox+w-38.0,oy+top+8.0,24.0,24.0)
         if dots_hot && !menu_open { fill(mut v,"dots_hv",w-38.0,top+8.0,24.0,24.0,t.surface_3,4.0) }
         icon(mut v,"dots",w-33.0,top+13.0,14.0,if dots_hot { a.icons.main } else { a.icons.sub },.DotsVertical)

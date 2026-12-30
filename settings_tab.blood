@@ -376,10 +376,11 @@ priv fn control_rect(f: SettingsFrame, i: u64, control: SettingControl, part: u6
 
 priv fn draw_setting_button(a: AppState, mut v: ui.View<u8>, key: str, f: SettingsFrame, r: PopupRect, text: str, active: bool, passive: bool = false) {
     let t = a.theme
-    let hot = !passive && settings_hit(a, f.cx, r)
-    let bg = if active { t.accent } else if hot { t.surface_3 } else { t.surface_2 }
+    let hot = !passive && (a.popup is .None) && settings_hit(a, f.cx, r)
+    let bg = if active && hot { t.accent.mix_srgb(t.text, 0.14) } else if active { t.accent } else if hot { t.surface_3 } else { t.surface_2 }
+    let border = if active { bg } else if hot { t.fg_overlay_4 } else { t.menu_border }
     let fg = if active { t.gear_active_fg } else { t.text_main }
-    card(mut v, "bg$key", r.x, r.y, r.w, r.h, bg, if active { t.accent } else { t.menu_border }, 6.0)
+    card(mut v, "bg$key", r.x, r.y, r.w, r.h, bg, border, 6.0)
     let pad = ((r.w - text.len().to_f32() * 6.4) * 0.5).max(4.0)
     label(mut v, "txt$key", r.x + pad, r.y + 4.5, r.w - pad - 2.0, text, fg, 12.0, a.ui_semibold_face)
 }
@@ -388,6 +389,10 @@ priv fn draw_setting_row(a: AppState, mut v: ui.View<u8>, f: SettingsFrame, i: u
     let y = setting_y(f, i)
     if y + 50.0 <= 0.0 || y >= f.sh { return }
     let t = a.theme
+    let interactive = !(row.control is .Keycap(_))
+    if interactive && (a.popup is .None) && over(a, f.cx + 18.0, 34.0 + y + 2.0, f.width + 20.0, 46.0) {
+        fill(mut v, "rowhv$i", 18.0, y + 2.0, f.width + 20.0, 46.0, t.surface_1, 6.0)
+    }
     let r = control_rect(f, i, row.control, 0)
     let space = r.x - 38.0
     label(mut v, "title$i", 28.0, y + 6.0, space, row.title, t.text_main, 13.0, a.ui_semibold_face)
@@ -395,7 +400,9 @@ priv fn draw_setting_row(a: AppState, mut v: ui.View<u8>, f: SettingsFrame, i: u
     fill(mut v, "line$i", 28.0, y + 49.0, f.width, 1.0, t.menu_sep)
     match row.control {
         .Toggle(on) => {
-            fill(mut v, "track$i", r.x, r.y, r.w, r.h, if on { t.accent } else { t.surface_3 }, 11.0)
+            let hot = (a.popup is .None) && settings_hit(a, f.cx, r)
+            let track = if on && hot { t.accent.mix_srgb(t.text, 0.16) } else if on { t.accent } else if hot { t.fg_overlay_4 } else { t.surface_3 }
+            fill(mut v, "track$i", r.x, r.y, r.w, r.h, track, 11.0)
             let knob = if on { 21.0 } else { 3.0 }
             fill(mut v, "knob$i", r.x + knob, r.y + 3.0, 16.0, 16.0, if on { t.gear_active_fg } else { t.text_main }, 8.0)
         }
@@ -428,23 +435,30 @@ priv fn draw_settings_tab(a: AppState, mut v: ui.View<u8>) {
     fill(mut v, "navBorder", f.nav - 1.0, 0.0, 1.0, f.sh, t.outline)
     let box = search_rect(f)
     let focused = a.settings_search_focused
-    card(mut v, "searchBox", box.x, box.y, box.w, box.h, t.surface_1, if focused { t.accent } else { t.menu_border }, 6.0)
+    let box_hot = (a.popup is .None) && settings_hit(a, f.sx, box)
+    card(mut v, "searchBox", box.x, box.y, box.w, box.h, if !focused && box_hot { t.surface_2 } else { t.surface_1 }, if focused { t.accent } else if box_hot { t.fg_overlay_4 } else { t.menu_border }, 6.0)
     let empty = a.settings_search.is_empty()
     let window = vein.find.find_view_window(a.settings_search, a.settings_search.len(), box.w - 46.0, 7.0)
     let query = a.settings_search[window.0..a.settings_search.len()]
     let hint = if empty && !focused { "Search settings..." } else if focused { "${query}|" } else { query }
     label(mut v, "query", box.x + 9.0, box.y + 6.0, box.w - 35.0, hint, if empty && !focused { t.text_sub } else { t.text_main }, 12.0, a.ui_face)
-    if !empty { label(mut v, "clear", box.x + box.w - 20.0, box.y + 4.0, 18.0, "×", t.text_sub, 15.0, a.ui_face) }
+    if !empty {
+        let clr_hot = (a.popup is .None) && over(a, f.sx + box.x + box.w - 24.0, 34.0 + box.y + 5.0, 20.0, 20.0)
+        if clr_hot { fill(mut v, "clearBg", box.x + box.w - 24.0, box.y + 5.0, 20.0, 20.0, t.surface_3, 4.0) }
+        label(mut v, "clear", box.x + box.w - 20.0, box.y + 4.0, 18.0, "×", if clr_hot { t.text_main } else { t.text_sub }, 15.0, a.ui_face)
+    }
     for i in 0..6 {
         let item = settings_nav_item(i)
         let r = nav_rect(f, i)
         let active = !searching && a.settings_category == item.0
-        if active || settings_hit(a, f.sx, r) {
-            fill(mut v, "nav$i", r.x, r.y, r.w, r.h, if active { t.accent.with_alpha(0.18) } else { t.surface_2 }, 6.0)
+        let hot = (a.popup is .None) && settings_hit(a, f.sx, r)
+        if active || hot {
+            let nav_bg = if active && hot { t.accent.with_alpha(0.26) } else if active { t.accent.with_alpha(0.18) } else { t.surface_2 }
+            fill(mut v, "nav$i", r.x, r.y, r.w, r.h, nav_bg, 6.0)
         }
         if active { fill(mut v, "indicator", r.x, r.y + 6.0, 3.0, 22.0, t.accent, 1.5) }
-        icon(mut v, "icon$i", r.x + 10.0, r.y + 10.0, 14.0, a.icons.main, item.1)
-        label(mut v, "navTitle$i", r.x + 31.0, r.y + 8.0, r.w - 33.0, settings_title(item.0), t.text_main, 12.0, if active { a.ui_semibold_face } else { a.ui_face })
+        icon(mut v, "icon$i", r.x + 10.0, r.y + 10.0, 14.0, if active || hot { a.icons.main } else { a.icons.sub }, item.1)
+        label(mut v, "navTitle$i", r.x + 31.0, r.y + 8.0, r.w - 33.0, settings_title(item.0), if active || hot { t.text_main } else { t.text_sub }, 12.0, if active { a.ui_semibold_face } else { a.ui_face })
     }
     v.end(move nav_clip)
     v.end(move rail)

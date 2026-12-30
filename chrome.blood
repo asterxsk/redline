@@ -121,9 +121,12 @@ priv fn icon(mut v: ui.View<u8>,key: str,x: f32,y: f32,size: f32,images: Vec<ui.
 priv fn button_icon(a: AppState,mut v: ui.View<u8>,key: str,x: f32,y: f32,id: vein.icons.IconId,size: f32) {
     let hot = over(a,x,y,24.0,24.0)
     let on = id == .LayoutLeft && a.sidebar_open
-    if on || hot { fill(mut v,"bg$key",x,y,24.0,24.0,if on { a.theme.surface_3 } else { a.theme.surface_2 },4.0) }
+    if on || hot {
+        let bg = if on && hot { a.theme.fg_overlay_4 } else if on { a.theme.surface_3 } else { a.theme.surface_2 }
+        fill(mut v,"bg$key",x,y,24.0,24.0,bg,4.0)
+    }
     let pad = (24.0-size)*0.5
-    if on || (hot && id != .LayoutLeft) { icon(mut v,key,x+pad,y+pad,size,a.icons.main,id) }
+    if on || hot { icon(mut v,key,x+pad,y+pad,size,a.icons.main,id) }
     else { icon(mut v,key,x+pad,y+pad,size,a.icons.sub,id) }
 }
 
@@ -176,19 +179,31 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
     let t = a.theme
     fill(mut v,"bar",0.0,0.0,a.width,34.0,t.bg)
     if a.config.sidebar.enabled { button_icon(a,mut v,"sidebar",20.0,5.0,.LayoutLeft,16.0) }
-    if p.first > 0 { label(mut v,"left",55.0,7.0,16.0,"<",t.text_main,14.0,a.ui_face) }
-    if p.end < a.layout.tabs.len() { label(mut v,"right",p.plus-20.0,7.0,16.0,">",t.text_main,14.0,a.ui_face) }
+    if p.first > 0 {
+        let hot = (a.popup is .None) && over(a,52.0,5.0,20.0,24.0)
+        if hot { fill(mut v,"left_bg",52.0,5.0,20.0,24.0,t.surface_2,4.0) }
+        label(mut v,"left",56.0,7.0,14.0,"<",if hot { t.text_main } else { t.text_sub },14.0,a.ui_face)
+    }
+    if p.end < a.layout.tabs.len() {
+        let rx = p.plus-22.0
+        let hot = (a.popup is .None) && over(a,rx,5.0,20.0,24.0)
+        if hot { fill(mut v,"right_bg",rx,5.0,20.0,24.0,t.surface_2,4.0) }
+        label(mut v,"right",rx+5.0,7.0,14.0,">",if hot { t.text_main } else { t.text_sub },14.0,a.ui_face)
+    }
     let overflow = p.first > 0 || p.end < a.layout.tabs.len()
     for i in p.first..p.end {
         let x = p.left+w*(i-p.first).to_f32()
         if w < 14.0 { continue }
         let on = i == a.layout.active_tab
-        let hover = (a.popup is .None) && over(a,x,0.0,w,33.0)
-        if on || hover { fill(mut v,"tabbg$i",x,0.0,w,34.0,t.surface_1) }
+        let hover = (a.popup is .None) && over(a,x,0.0,w,34.0)
+        if on || hover {
+            let tab_bg = if on && hover { t.surface_2 } else if on { t.surface_1 } else { t.bg.mix_srgb(t.text,0.08) }
+            fill(mut v,"tabbg$i",x,0.0,w,34.0,tab_bg)
+        }
         if vein.layout.group_for_tab(a.layout, i) is .Some(grp) {
             fill(mut v,"grp$i",x+1.0,0.0,(w-2.0).max(0.0),2.0,group_accent_color(grp.color_idx))
         }
-        let edge = if on { t.fg_overlay_4 } else { t.surface_3 }
+        let edge = if on { t.fg_overlay_4 } else if hover { t.fg_overlay_4.with_alpha(0.75) } else { t.surface_3 }
         if i == p.first { fill(mut v,"tabstart",x,0.0,1.0,34.0,edge) }
         fill(mut v,"edge$i",x+w-1.0,0.0,1.0,34.0,edge)
         let title = tab_display_title(a,i,overflow)
@@ -201,14 +216,14 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
                 let sess = a.sessions[index(a,a.layout.tabs[i].focused_pane)]
                 session_tab_indicator(a.layout.tabs[i].sync_inputs,a.layout.tabs[i].maximized_pane is .Some(_),sess)
             }
-            icon(mut v,"shell$i",start,9.5,14.0,a.icons.indicator,id)
+            icon(mut v,"shell$i",start,9.5,14.0,if hover && !on { a.icons.main } else { a.icons.indicator },id)
         }
-        if w >= 42.0 { label(mut v,"tab$i",start+gap,7.0,content-gap+1.0,title,if on { t.text_main } else { t.text_sub },TAB_FONT_SIZE,a.ui_face) }
+        if w >= 42.0 { label(mut v,"tab$i",start+gap,7.0,content-gap+1.0,title,if on || hover { t.text_main } else { t.text_sub },TAB_FONT_SIZE,a.ui_face) }
         if hover && w >= 26.0 {
             let cx = tab_close_x(a,x,w)
             let hot = over(a,cx,6.5,20.0,20.0)
-            fill(mut v,"closebg$i",cx,6.5,20.0,20.0,if hot { t.surface_3 } else { t.surface_3.with_alpha(0.60) },2.0)
-            icon(mut v,"close$i",cx+4.0,10.5,12.0,a.icons.main,.Close)
+            fill(mut v,"closebg$i",cx,6.5,20.0,20.0,if hot { t.fg_overlay_4 } else { t.surface_3.with_alpha(0.55) },3.0)
+            icon(mut v,"close$i",cx+4.0,10.5,12.0,if hot { a.icons.main } else { a.icons.sub },.Close)
         }
     }
     if p.plus+24.0 <= p.badges { button_icon(a,mut v,"new",p.plus,5.0,.Plus,14.0) }
@@ -216,7 +231,7 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
         let vx = p.plus+24.0
         let v_on = launcher_popup_active(a)
         let v_hot = over(a,vx,5.0,18.0,24.0)
-        if v_on || v_hot { fill(mut v,"launch_bg",vx,5.0,18.0,24.0,if v_on { t.menu_hover } else { t.surface_2 },4.0) }
+        if v_on || v_hot { fill(mut v,"launch_bg",vx,5.0,18.0,24.0,if v_on && v_hot { t.surface_3 } else if v_on { t.menu_hover } else { t.surface_2 },4.0) }
         icon(mut v,"launch_v",vx+3.0,11.0,12.0,if v_on || v_hot { a.icons.main } else { a.icons.sub },.ChevronDown)
     }
     let gx = settings_gear_x(a)
@@ -224,7 +239,8 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
         let g_on = settings_popup_active(a)
         let g_hot = over(a,gx,6.0,22.0,22.0)
         if g_on {
-            fill(mut v,"gear_bg",gx+1.0,7.0,20.0,20.0,t.accent,10.0)
+            let g_bg = if g_hot { t.accent.mix_srgb(t.text,0.14) } else { t.accent }
+            fill(mut v,"gear_bg",gx+1.0,7.0,20.0,20.0,g_bg,10.0)
             if a.icons.gear_active is .Some(img) {
                 let g = at(mut v,"gear_ic",gx+4.0,10.0,14.0,14.0)
                 v.image("image",ui.Size { w: 14.0, h: 14.0 },img)
@@ -314,7 +330,8 @@ priv fn files(a: AppState,mut v: ui.View<u8>) {
         let y = 34.0+i.to_f32()*SIDEBAR_ROW_H
         if y >= a.height { break }
         let header = rows[i].item is .Header
-        if !header && over(a,sx+10.0,y,width,SIDEBAR_ROW_H) { fill(mut v,"sidehot$i",sx+10.0,y,width,SIDEBAR_ROW_H,t.surface_1,4.0) }
+        let hot = !header && (a.popup is .None) && over(a,sx+10.0,y,width,SIDEBAR_ROW_H)
+        if hot { fill(mut v,"sidehot$i",sx+10.0,y,width,SIDEBAR_ROW_H,t.surface_2,4.0) }
         label(mut v,"side$i",sx+16.0,y+4.0,(width-12.0).max(0.0),rows[i].text,if header { t.text_sub } else { t.text_main },if header { 11.0 } else { 13.0 },if header { a.ui_semibold_face } else { a.ui_face })
     }
     if !a.config.sidebar.show_files { return }
@@ -325,7 +342,9 @@ priv fn files(a: AppState,mut v: ui.View<u8>) {
     button_icon(a,mut v,"hide",sx+sw-35.0,by,.Close,14.0)
     if a.tree.entries.is_empty() { return }
     let root = a.tree.entries[0]
-    fill(mut v,"folderbg",sx+10.0,by,(sw-93.0).max(0.0),25.0,t.fg_overlay_4,4.0)
+    let root_w = (sw-93.0).max(0.0)
+    let root_hot = (a.popup is .None) && over(a,sx+10.0,by,root_w,25.0)
+    fill(mut v,"folderbg",sx+10.0,by,root_w,25.0,if root_hot { t.fg_overlay_4.mix_srgb(t.text,0.08) } else { t.fg_overlay_4 },4.0)
     icon(mut v,"expand",sx+18.0,by+4.0,16.0,a.icons.main,if root.expanded { .ChevronDown } else { .ChevronRight })
     icon(mut v,"folder",sx+38.0,by+4.0,16.0,a.icons.main,.Folder)
     label(mut v,"root",sx+62.0,by+2.5,(sw-149.0).max(0.0),root.display_name,t.text_main,14.0,a.ui_face)
@@ -339,10 +358,10 @@ priv fn files(a: AppState,mut v: ui.View<u8>) {
         if y >= a.height-top-SIDEBAR_BOTTOM_PAD { break }
         let x = 8.0+row.depth.to_f32()*16.0
         if x+44.0 >= width { continue }
-        let hot = a.y >= top && a.y < a.height-SIDEBAR_BOTTOM_PAD && over(a,sx+10.0,top+y,width,SIDEBAR_ROW_H)
-        if hot { fill(mut v,"hover$i",0.0,y,width,SIDEBAR_ROW_H,t.surface_1,4.0) }
-        if row.is_dir { icon(mut v,"chev$i",x,y+4.0,16.0,a.icons.sub,if row.expanded { .ChevronDown } else { .ChevronRight }) }
-        icon(mut v,"type$i",x+20.0,y+4.0,16.0,a.icons.sub,if row.is_dir { .Folder } else { .File })
+        let hot = (a.popup is .None) && a.y >= top && a.y < a.height-SIDEBAR_BOTTOM_PAD && over(a,sx+10.0,top+y,width,SIDEBAR_ROW_H)
+        if hot { fill(mut v,"hover$i",0.0,y,width,SIDEBAR_ROW_H,t.surface_2,4.0) }
+        if row.is_dir { icon(mut v,"chev$i",x,y+4.0,16.0,if hot { a.icons.main } else { a.icons.sub },if row.expanded { .ChevronDown } else { .ChevronRight }) }
+        icon(mut v,"type$i",x+20.0,y+4.0,16.0,if hot { a.icons.main } else { a.icons.sub },if row.is_dir { .Folder } else { .File })
         label(mut v,"file$i",x+44.0,y+1.5,width-44.0-x,row.display_name,if hot { t.text_main } else { t.text_sub },14.0,a.ui_face)
     }
     v.end(move clip)
@@ -358,8 +377,17 @@ priv fn folder_name(a: AppState) -> str {
 priv fn chip(a: AppState,mut v: ui.View<u8>,key: str,x: f32,w: f32,id: vein.icons.IconId,text: str) {
     if w < 32.0 { return }
     let y = a.height-CHIP_BOTTOM
-    let hot = over(a,x,y,w,CHIP_H)
-    card(mut v,key,x,y,w,CHIP_H,if hot { a.theme.surface_2 } else { a.theme.surface_1 },a.theme.surface_3,4.0)
+    card(mut v,key,x,y,w,CHIP_H,a.theme.surface_1,a.theme.surface_3,4.0)
+    let size = (a.font_size-1.0).max(10.0)
+    icon(mut v,"icon$key",x+5.0,y+(CHIP_H-size)/2.0,size,a.icons.sub,id)
+    label(mut v,"label$key",x+9.0+size,y+CHIP_H/2.0-size*0.66,w-size-14.0,text,a.theme.text_sub,size,a.ui_semibold_face)
+}
+
+priv fn action_chip(a: AppState,mut v: ui.View<u8>,key: str,x: f32,w: f32,id: vein.icons.IconId,text: str) {
+    if w < 32.0 { return }
+    let y = a.height-CHIP_BOTTOM
+    let hot = (a.popup is .None) && over(a,x,y,w,CHIP_H)
+    card(mut v,key,x,y,w,CHIP_H,if hot { a.theme.surface_2 } else { a.theme.surface_1 },if hot { a.theme.fg_overlay_4 } else { a.theme.surface_3 },4.0)
     let size = (a.font_size-1.0).max(10.0)
     icon(mut v,"icon$key",x+5.0,y+(CHIP_H-size)/2.0,size,a.icons.main,id)
     label(mut v,"label$key",x+9.0+size,y+CHIP_H/2.0-size*0.66,w-size-14.0,text,a.theme.text_main,size,a.ui_semibold_face)
@@ -414,13 +442,13 @@ priv fn context_bar(a: AppState,mut v: ui.View<u8>) {
     let tw = term_w(a)
     fill(mut v,"context",tx,a.height-34.0,tw,34.0,a.theme.bg)
     let (cwd,git,x) = left_chip_positions(a)
-    if bar.show_cwd { chip(a,mut v,"cwd",cwd,a.cwd_width,.Folder,folder_name(a)) }
+    if bar.show_cwd { action_chip(a,mut v,"cwd",cwd,a.cwd_width,.Folder,folder_name(a)) }
     if bar.show_git_branch && a.git_info is .Some(info) {
-        chip(a,mut v,"branch",git,a.git_width,.GitBranch,vein.git.label_with_dirty(info,bar.show_git_dirty))
+        action_chip(a,mut v,"branch",git,a.git_width,.GitBranch,vein.git.label_with_dirty(info,bar.show_git_dirty))
     }
     if bar.show_shell {
         let (id,name) = shell_chip(a)
-        chip(a,mut v,"shellchip",x,a.shell_chip_width,id,name)
+        action_chip(a,mut v,"shellchip",x,a.shell_chip_width,id,name)
         x += chip_advance(a.shell_chip_width)
     }
     if bar.show_user && !a.username_text.is_empty() {
@@ -492,7 +520,8 @@ priv fn find_bar(a: AppState,ox: f32,oy: f32,s: vein.find.FindState,t: vein.them
     card(mut v,"find",0.0,0.0,w,bar_h,t.surface_2,t.surface_3,6.0,true)
     if p.field_end > p.text_x + 2.0 {
         let field_w = (if tiny { p.field_end } else { p.count_x-3.0 }) - p.field_x
-        card(mut v,"field",p.field_x,field_y,field_w,field_h,t.surface_1,t.surface_3,6.0)
+        let field_hot = over(a,ox+p.field_x,oy+field_y,field_w,field_h)
+        card(mut v,"field",p.field_x,field_y,field_w,field_h,t.surface_1,if field_hot { t.fg_overlay_4 } else { t.surface_3 },6.0)
         let raw_text_w = p.field_end - p.text_x - pad_r
         let text_w = if raw_text_w > 4.0 { raw_text_w } else { 4.0 }
         let cell_adv = 12.0 * cell_w_ratio
@@ -525,9 +554,10 @@ priv fn find_bar(a: AppState,ox: f32,oy: f32,s: vein.find.FindState,t: vein.them
         for tag in [".*","Aa"] {
             let x = if tag == "Aa" { p.case_x } else { p.regex_x }
             let on = if tag == "Aa" { s.case_sensitive } else { s.use_regex }
-            if on { card(mut v,"toggle$tag",x,p.row+1.0,step-2.0,23.0,t.accent.with_alpha(if dark { 0.25 } else { 0.08 }),t.accent,4.0) }
-            else if over(a,ox+x,oy+p.row,step,25.0) { fill(mut v,"hover$tag",x,p.row,step-2.0,24.0,t.surface_3,4.0) }
-            label(mut v,tag,x+((step-15.0)*0.5).max(0.0),y,step,tag,if on { t.accent } else { t.text_sub },if step < 16.0 { 9.0 } else { 11.0 },a.ui_face)
+            let hot = over(a,ox+x,oy+p.row,step,25.0)
+            if on { card(mut v,"toggle$tag",x,p.row+1.0,step-2.0,23.0,t.accent.with_alpha(if dark { if hot { 0.36 } else { 0.25 } } else if hot { 0.16 } else { 0.08 }),t.accent,4.0) }
+            else if hot { fill(mut v,"hover$tag",x,p.row,step-2.0,24.0,t.surface_3,4.0) }
+            label(mut v,tag,x+((step-15.0)*0.5).max(0.0),y,step,tag,if on { t.accent } else if hot { t.text_main } else { t.text_sub },if step < 16.0 { 9.0 } else { 11.0 },a.ui_face)
         }
         let badge: f32 = if w >= 320.0 && s.block_range is .Some(_) { 34.0 } else { 0.0 }
         if badge > 0.0 {
@@ -645,8 +675,9 @@ priv fn draw_panes(a: AppState,mut v: ui.View<u8>) {
                 icon(mut v,"shell",start,9.0,12.0,a.icons.sub,sh_ic)
                 label(mut v,"title",start+18.0,6.0,tw,title,a.theme.text_sub,12.0,a.ui_face)
             }
-            if over(a,r.x+w-26.0,r.y+5.0,20.0,20.0) { fill(mut v,"hot",w-26.0,5.0,20.0,20.0,a.theme.surface_3,3.0) }
-            icon(mut v,"close",w-22.0,9.0,12.0,a.icons.sub,.Close)
+            let close_hot = over(a,r.x+w-26.0,r.y+5.0,20.0,20.0)
+            if close_hot { fill(mut v,"hot",w-26.0,5.0,20.0,20.0,a.theme.surface_3,3.0) }
+            icon(mut v,"close",w-22.0,9.0,12.0,if close_hot { a.icons.main } else { a.icons.sub },.Close)
             if on {
                 for k in 0u64..14u64 { fill(mut v,"corner$k",0.0,k.to_f32(),14.0-k.to_f32(),1.0,a.theme.accent) }
             }
