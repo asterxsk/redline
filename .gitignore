@@ -1,0 +1,12 @@
+.blood/
+dist/
+evidence/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/warped
+/vein

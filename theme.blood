@@ -1,0 +1,87 @@
+namespace warped.theme
+
+pub struct WarpTheme {
+    bg: ui.Color,
+    surface: ui.Color,
+    surface_hover: ui.Color,
+    border: ui.Color,
+    text: ui.Color,
+    subtext: ui.Color,
+    accent: ui.Color,
+    active_border: ui.Color,
+    divider_hover: ui.Color,
+    selection_bg: ui.Color,
+    find_match_bg: ui.Color,
+    find_active_bg: ui.Color,
+    block_divider: ui.Color,
+    block_selected_bg: ui.Color,
+    dim_overlay: ui.Color,
+    badge_bg: ui.Color,
+}
+
+priv fn rgb(hex: u32) -> vt.Rgb {
+    let bytes = ui.rgb_bytes(hex)
+    vt.Rgb.new(bytes[0], bytes[1], bytes[2])
+}
+
+pub fn terminal_theme(kind: warped.config.ThemeKind) -> ui.terminal.Theme {
+    let dark = kind == .Dark
+    let bg = if dark { rgb(0x050505) } else { rgb(0xFFFFFF) }
+    let fg = if dark { rgb(0xFFFFFF) } else { rgb(0x111111) }
+    let accent = if dark { rgb(0x19AAD8) } else { rgb(0x00C2FF) }
+    let ansi: [vt.Rgb; 16] = if dark {
+        [
+            rgb(0x616161), rgb(0xFF8272), rgb(0xB4FA72), rgb(0xFEFDC2),
+            rgb(0xA5D5FE), rgb(0xFF8FFD), rgb(0xD0D1FE), rgb(0xF1F1F1),
+            rgb(0x8E8E8E), rgb(0xFFC4BD), rgb(0xD6FCB9), rgb(0xFEFDD5),
+            rgb(0xC1E3FE), rgb(0xFFB1FE), rgb(0xE5E6FE), rgb(0xFEFFFF)
+        ]
+    } else {
+        [
+            rgb(0x212121), rgb(0xC30771), rgb(0x10A778), rgb(0xA89C14),
+            rgb(0x008EC4), rgb(0x523C79), rgb(0x08778B), rgb(0xE0E0E0),
+            rgb(0x212121), rgb(0xFB007A), rgb(0x5FD7AF), rgb(0xF3E430),
+            rgb(0x007BA8), rgb(0x6855DE), rgb(0x147D90), rgb(0xF1F1F1)
+        ]
+    }
+    ui.terminal.Theme {
+        fg, bg, ansi, cursor: if dark { accent } else { rgb(0x006B8F) }, cursor_text: bg,
+        selection_bg: accent, selection_alpha: if dark { 0.40 } else { 0.27 },
+        match_bg: if dark { rgb(0xB48C28) } else { rgb(0xE8C840) },
+        active_match_bg: rgb(0xFF9E2C),
+        link_color: if dark { accent } else { rgb(0x006B8F) },
+    }
+}
+
+pub fn palette(kind: warped.config.ThemeKind) -> vt.Palette {
+    let theme = terminal_theme(kind)
+    vt.Palette {
+        base_ansi: theme.ansi, base_fg: theme.fg, base_bg: theme.bg, base_cursor: theme.cursor,
+        overrides: Vec.new<Option<vt.Rgb>>(),
+        fg_override: .None, bg_override: .None, cursor_override: .None,
+    }
+}
+
+pub fn WarpTheme.for_kind(kind: warped.config.ThemeKind) -> WarpTheme {
+    let theme = terminal_theme(kind)
+    let bg = ui.terminal.srgb_to_ui(theme.bg, 1.0)
+    let text = ui.terminal.srgb_to_ui(theme.fg, 1.0)
+    let accent = ui.terminal.srgb_to_ui(theme.link_color, 1.0)
+    let sel_ui = ui.terminal.srgb_to_ui(theme.selection_bg, 1.0)
+    WarpTheme {
+        bg, text, accent,
+        active_border: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x00C2FF } else { 0x006B8F }), 1.0),
+        divider_hover: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x8A94A6 } else { 0x647084 }), 1.0),
+        surface: bg.mix_srgb(text, 0.06),
+        surface_hover: bg.mix_srgb(text, 0.12),
+        border: bg.mix_srgb(text, 0.18),
+        subtext: bg.mix_srgb(text, 0.65),
+        selection_bg: sel_ui.with_alpha(theme.selection_alpha),
+        find_match_bg: ui.terminal.srgb_to_ui(theme.match_bg, if kind == .Dark { 0.18 } else { 0.18 }),
+        find_active_bg: ui.terminal.srgb_to_ui(theme.active_match_bg, if kind == .Dark { 0.30 } else { 0.22 }),
+        block_divider: text.with_alpha(if kind == .Dark { 0.14 } else { 0.22 }),
+        block_selected_bg: accent.with_alpha(0.12),
+        dim_overlay: if kind == .Dark { bg.with_alpha(0.41) } else { text.with_alpha(0.10) },
+        badge_bg: bg.mix_srgb(sel_ui, 0.20),
+    }
+}

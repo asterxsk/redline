@@ -1,0 +1,371 @@
+namespace warped.selection
+
+@derive(Copy, Eq)
+pub struct SelectionSpan {
+    pub row: u64,
+    pub start_col: u64,
+    pub end_col: u64,
+}
+
+@derive(Copy, Eq)
+pub struct RectSelection {
+    pub anchor_row: u64,
+    pub anchor_col: u64,
+    pub head_row: u64,
+    pub head_col: u64,
+}
+
+pub fn RectSelection.normalized(s: RectSelection) -> (u64, u64, u64, u64) {
+    let top = if s.anchor_row < s.head_row { s.anchor_row } else { s.head_row }
+    let bottom = if s.anchor_row > s.head_row { s.anchor_row } else { s.head_row }
+    let left = if s.anchor_col < s.head_col { s.anchor_col } else { s.head_col }
+    let right = if s.anchor_col > s.head_col { s.anchor_col } else { s.head_col }
+    (top, bottom, left, right)
+}
+
+pub fn RectSelection.row_span(s: RectSelection, abs_row: u64, cols: u64) -> Option<(u64, u64)> {
+    let b = s.normalized()
+    if abs_row < b.0 || abs_row > b.1 || b.2 >= cols { return .None }
+    .Some((b.2, if b.3 >= cols { cols } else { b.3 + 1 }))
+}
+
+@derive(Copy)
+pub struct CellCursor {
+    byte: u64 = 0, col: u64 = 0,
+}
+
+priv fn advance(mut c: CellCursor, line: str, method: ui.tokens.WidthMethod) {
+    let end = std.text.next_grapheme(line, c.byte)
+    c.col += ui.tokens.str_width_range_with(line, c.byte, end, method, 1)
+    c.byte = end
+}
+
+// A partial grapheme match covers the whole cell, including its combining marks.
+pub fn columns(mut c: CellCursor, line: str, lo: u64, hi: u64, method: ui.tokens.WidthMethod) -> (u64, u64) {
+    while c.byte < lo && std.text.next_grapheme(line, c.byte) <= lo { advance(mut c, line, method) }
+    let start = c.col
+    let end = c
+    while end.byte < hi { advance(mut end, line, method) }
+    (start, end.col)
+}
+
+priv fn byte_at(line: str, col: u64, round_up: bool = false) -> u64 {
+    let c = CellCursor {}
+    while c.byte < line.len() && c.col < col {
+        let start = c.byte
+        advance(mut c, line, .Unicode)
+        if c.col > col && !round_up { return start }
+    }
+    c.byte
+}
+
+priv fn column_at(line: str, at: u64) -> u64 {
+    ui.tokens.str_width_range_with(line, 0, at, .Unicode, 1)
+}
+
+pub fn RectSelection.extract_text(s: RectSelection, lines: [str], base_abs_row: u64) -> str {
+    let b = s.normalized()
+    let out = ""
+    let idx = if b.0 > base_abs_row { b.0 - base_abs_row } else { 0 }
+    let first = idx
+    while idx < lines.len() && base_abs_row + idx <= b.1 {
+        if idx != first { out.push("\n") }
+        let line = lines[idx]
+        let start = byte_at(line, b.2)
+        let end = if b.3 == std.u64.MAX { line.len() } else { byte_at(line, b.3 + 1, true) }
+        while end > start && line.byte(end - 1) == ' ' { end -= 1 }
+        out.push(line[start..end])
+        idx += 1
+    }
+    out
+}
+
+@derive(Copy)
+pub struct MouseOptions { enabled: bool, reporting: bool, shift: bool }
+
+pub fn should_forward_mouse(opts: MouseOptions) -> bool {
+    opts.enabled && opts.reporting && !opts.shift
+}
+
+priv fn category(b: u8, smart: bool) -> u64 {
+    if b >= 128 || std.text.is_ascii_alnum(b) || b == '_' || (smart && b == '-') { return 1 }
+    if b == ' ' || b == '\t' || b == '\r' || b == '\n' { return 2 }
+    3
+}
+
+priv fn token(line: str, at: u64, pattern: str, trim: bool) -> Option<(u64, u64)> {
+    let matcher = regex.Matcher.compile(pattern, regex.CompileOptions {}) ?? return .None
+    let spans = regex.find_all(matcher, line)
+    for i in 0..spans.len() {
+        let span = spans[i]
+        if span.lo > at { break }
+        if span.hi <= at { continue }
+        let end = span.hi
+        if trim {
+            while end > span.lo {
+                let b = line.byte(end - 1)
+                if b != '.' && b != ',' && b != ')' && b != ']' && b != ';' && b != '}' && b != '!' && b != ':' { break }
+                end -= 1
+            }
+        }
+        if at < end { return .Some((span.lo, end)) }
+    }
+    .None
+}
+
+priv fn semantic(line: str, at: u64) -> Option<(u64, u64)> {
+    if line.contains("://") {
+        if token(line, at, r#"(?i)\b(?:https?|ftp|file)://[^\s<>"']+"#, true) is .Some(url) { return .Some(url) }
+    }
+    if line.contains("@") {
+        if token(line, at, r#"[a-zA-Z0-9_.%+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+"#, false) is .Some(mail) { return .Some(mail) }
+    }
+    if line.contains(".") {
+        let ip = r#"\b(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?::[0-9]+)?\b"#
+        if token(line, at, ip, false) is .Some(addr) { return .Some(addr) }
+    }
+    if line.contains("/") || line.contains("\\") {
+        let path = r#"(?:[A-Za-z]:|\.{1,2}|~|[A-Za-z_][A-Za-z0-9_.-]*)?[/\\][^\s<>"']+"#
+        if token(line, at, path, true) is .Some(file) { return .Some(file) }
+    }
+    let number = r#"[+-]?(?:0[xX][a-fA-F0-9]+|(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)"#
+    if token(line, at, number, false) is .Some(num) {
+        if num.0 > 0 && category(line.byte(num.0 - 1), true) == 1 { return .None }
+        if num.1 < line.len() && category(line.byte(num.1), true) == 1 { return .None }
+        return .Some(num)
+    }
+    .None
+}
+
+pub fn smart_select_at(line: str, col: u64, smart_enabled: bool) -> Option<(u64, u64)> {
+    let at = byte_at(line, col)
+    if at >= line.len() { return .None }
+    if smart_enabled {
+        if semantic(line, at) is .Some(span) {
+            return .Some((column_at(line, span.0), column_at(line, span.1)))
+        }
+    }
+    let kind = category(line.byte(at), smart_enabled)
+    let lo = at
+    let hi = at + 1
+    while lo > 0 && category(line.byte(lo - 1), smart_enabled) == kind { lo -= 1 }
+    while hi < line.len() && category(line.byte(hi), smart_enabled) == kind { hi += 1 }
+    .Some((column_at(line, lo), column_at(line, hi)))
+}
+
+@derive(Eq)
+pub struct LinkSpan {
+    pub start_col: u64,
+    pub end_col: u64,
+    pub target: str,
+}
+
+priv fn all_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < '0' || b > '9' { return false }
+    }
+    true
+}
+
+priv fn last_colon(s: str) -> Option<u64> {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s.byte(i) == ':' { return .Some(i) }
+    }
+    .None
+}
+
+priv fn is_drive_prefix(s: str) -> bool {
+    s.len() == 2 && std.text.is_ascii_alpha(s.byte(0)) && s.byte(1) == ':'
+}
+
+priv fn strip_line_col_suffix(raw: str) -> str {
+    let s = raw.clone()
+    let stripped = 0u64
+    while stripped < 2 {
+        let .Some(colon) = last_colon(s) else { break }
+        if colon == 0 { break }
+        if colon == 1 && std.text.is_ascii_alpha(s.byte(0)) { break }
+        if !all_digits(s[colon + 1..s.len()]) { break }
+        s = s[0..colon].clone()
+        stripped += 1
+    }
+    s
+}
+
+priv fn strip_local_uri(raw: str) -> str {
+    let s = ui.terminal.strip_file_uri_cwd(raw)
+    if std.os.target_os() == 2u8 && s.starts_with("/") && s.len() > 2 && s.byte(2) == ':' {
+        return s[1..s.len()].clone()
+    }
+    s
+}
+
+priv fn is_abs_path(s: str) -> bool {
+    if s.starts_with("/") || s.starts_with("\\") { return true }
+    s.len() >= 3 && is_drive_prefix(s[0..2]) && (s.byte(2) == '/' || s.byte(2) == '\\')
+}
+
+priv fn normalize_path(raw: str, sep: str) -> str {
+    let s = raw.replace("\\", "/")
+    let root = ""
+    let rest = s.clone()
+    let absolute = false
+    if s.starts_with("//") {
+        let unc = s[2..s.len()].clone()
+        let parts = unc.split("/")
+        if parts.len() >= 2 && !parts[0].is_empty() && !parts[1].is_empty() {
+            root = "${sep}${sep}${parts[0]}${sep}${parts[1]}"
+            let tail = ""
+            for i in 2..parts.len() {
+                if !tail.is_empty() { tail.push("/") }
+                tail.push(parts[i])
+            }
+            rest = tail
+            absolute = true
+        }
+    } else if s.len() >= 2 && is_drive_prefix(s[0..2]) {
+        root = s[0..2].clone()
+        if s.len() > 2 && s.byte(2) == '/' {
+            absolute = true
+            rest = s[3..s.len()].clone()
+        } else {
+            rest = s[2..s.len()].clone()
+        }
+    } else if s.starts_with("/") {
+        absolute = true
+        rest = s[1..s.len()].clone()
+    }
+
+    let segs = Vec.new<str>()
+    for part in rest.split("/") {
+        if part.is_empty() || part == "." { continue }
+        if part == ".." {
+            if !segs.is_empty() && segs[segs.len() - 1] != ".." {
+                segs.truncate(segs.len() - 1)
+            } else if !absolute {
+                segs.push("..")
+            }
+        } else {
+            segs.push(part.clone())
+        }
+    }
+
+    let out = root
+    if absolute {
+        if out.is_empty() || !out.starts_with("${sep}${sep}") {
+            out.push(sep)
+        } else if !segs.is_empty() {
+            out.push(sep)
+        }
+    }
+    for i in 0..segs.len() {
+        if i > 0 { out.push(sep) }
+        out.push(segs[i])
+    }
+    if out.is_empty() { raw.clone() } else { out }
+}
+
+priv fn is_windows_abs_path(s: str) -> bool {
+    if s.starts_with("\\\\") { return true }
+    s.len() >= 2 && is_drive_prefix(s[0..2])
+}
+
+pub fn resolve_local_path(raw: str, cwd: str) -> str {
+    let clean = strip_local_uri(strip_line_col_suffix(raw))
+    if clean.is_empty() { return clean }
+    if is_abs_path(clean) {
+        let sep = if is_windows_abs_path(clean) || clean.contains("\\") { "\\" } else { "/" }
+        return normalize_path(clean, sep)
+    }
+    let base = strip_local_uri(cwd)
+    if base.is_empty() {
+        return clean
+    }
+    let sep = if is_windows_abs_path(base) || base.contains("\\") { "\\" } else { "/" }
+    let joined = base.clone()
+    if !joined.ends_with("/") && !joined.ends_with("\\") {
+        joined.push(sep)
+    }
+    joined.push(clean)
+    normalize_path(joined, sep)
+}
+
+pub fn detect_clickable_link_span(line: str, col: u64, cwd: str = "", osc8_uri: Option<str> = .None) -> Option<LinkSpan> {
+    if osc8_uri is .Some(uri) {
+        if ui.terminal.is_safe_uri_scheme(uri) {
+            return .Some(LinkSpan { start_col: col, end_col: col, target: uri.clone() })
+        }
+    }
+    let at = byte_at(line, col)
+    if at >= line.len() { return .None }
+    if ui.terminal.detect_link_at(line, cwd, at) is .Some(link) {
+        match link.target {
+            .Url(uri) => {
+                if ui.terminal.is_safe_uri_scheme(uri) {
+                    return .Some(LinkSpan {
+                        start_col: column_at(line, link.start_byte),
+                        end_col: column_at(line, link.end_byte),
+                        target: uri.clone(),
+                    })
+                }
+            },
+            .File { path, .. } => {
+                let raw = line[link.start_byte..link.end_byte].clone()
+                return .Some(LinkSpan {
+                    start_col: column_at(line, link.start_byte),
+                    end_col: column_at(line, link.end_byte),
+                    target: if raw.is_empty() { path.clone() } else { raw },
+                })
+            },
+        }
+    }
+    if !line.contains("/") && !line.contains("\\") { return .None }
+    // The VT detector requires a source location suffix on plain paths.
+    let path = r#"(?:[A-Za-z]:[/\\]|/)[^\s<>"']+"#
+    if token(line, at, path, true) is .Some(span) {
+        if is_link_boundary(line, span.0) {
+            return .Some(LinkSpan {
+                start_col: column_at(line, span.0),
+                end_col: column_at(line, span.1),
+                target: line[span.0..span.1].clone(),
+            })
+        }
+    }
+    let rel_patterns = [
+        r#"(?:\.{1,2}[/\\])?(?:[A-Za-z0-9._-]+[/\\])+[A-Za-z0-9._-]+\.[A-Za-z][A-Za-z0-9]{0,15}(?::[0-9]+(?::[0-9]+)?)?"#,
+        r#"\.{1,2}[/\\](?:[A-Za-z0-9._-]+[/\\])*[A-Za-z0-9._-]+(?::[0-9]+(?::[0-9]+)?)?"#,
+        r#"[A-Za-z_][A-Za-z0-9._-]+[/\\](?:[A-Za-z0-9._-]+[/\\])*[A-Za-z_][A-Za-z0-9._-]+(?::[0-9]+(?::[0-9]+)?)?"#,
+    ]
+    for pattern in rel_patterns {
+        if token(line, at, pattern, true) is .Some(span) {
+            if is_link_boundary(line, span.0) {
+                return .Some(LinkSpan {
+                    start_col: column_at(line, span.0),
+                    end_col: column_at(line, span.1),
+                    target: line[span.0..span.1].clone(),
+                })
+            }
+        }
+    }
+    .None
+}
+
+priv fn is_link_boundary(line: str, start: u64) -> bool {
+    if start == 0 { return true }
+    let prev = line.byte(start - 1)
+    category(prev, false) == 2 || prev == '(' || prev == '[' || prev == '"' || prev == '\''
+}
+
+pub fn detect_clickable_link(line: str, cwd: str, col: u64, osc8_uri: Option<str>) -> Option<str> {
+    if detect_clickable_link_span(line, col, cwd, osc8_uri) is .Some(span) {
+        if span.target.contains("://") || span.target.starts_with("mailto:") {
+            return .Some(span.target)
+        }
+        return .Some(strip_line_col_suffix(span.target))
+    }
+    .None
+}

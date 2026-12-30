@@ -1,0 +1,43 @@
+name: Bug Report
+description: Report a bug or regression in Vein
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Description
+      description: What went wrong and what did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal steps, command, or escape sequence to reproduce the issue.
+      placeholder: |
+        1. Launch vein.exe
+        2. Run ...
+        3. Press ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Vein Version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS version, shell (pwsh / powershell.exe / cmd.exe), and font.
+      placeholder: "Windows 11 24H2, pwsh 7.5, JetBrainsMono NFM"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Additional Context / Logs
+      description: Relevant settings.toml snippet, stderr output, or screenshots.

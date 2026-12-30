@@ -1,0 +1,452 @@
+namespace warped.layout
+
+@derive(Copy, Eq)
+pub enum SplitDir { Horizontal, Vertical }
+@derive(Copy, Eq)
+pub enum NavDir { Up, Down, Left, Right }
+@derive(Copy)
+pub struct PaneRect { pane_id: u64, x: f32, y: f32, w: f32, h: f32 }
+
+@derive(Copy)
+pub enum PaneEntry { Leaf { id: u64 }, Split { dir: SplitDir, ratio: f32 } }
+
+// Preorder storage keeps each subtree contiguous and avoids recursive allocation and teardown.
+pub struct PaneNode { entries: Vec<PaneEntry> }
+pub struct TabLayout {
+    id: u64, root: PaneNode, focused_pane: u64, maximized_pane: Option<u64>, sync_inputs: bool
+}
+pub struct WorkspaceLayout {
+    tabs: Vec<TabLayout>, active_tab: u64, next_tab_id: u64, next_pane_id: u64
+}
+pub struct CloseResult { removed: Vec<u64>, empty: bool }
+
+pub fn WorkspaceLayout.new() -> WorkspaceLayout {
+    WorkspaceLayout { tabs: Vec.new(), active_tab: 0, next_tab_id: 1, next_pane_id: 1 }
+}
+
+pub fn new_tab(mut ws: WorkspaceLayout) -> u64 {
+    let id = ws.next_tab_id
+    let pane = ws.next_pane_id
+    ws.next_tab_id += 1
+    ws.next_pane_id += 1
+    ws.active_tab = ws.tabs.len()
+    let entries = Vec.new<PaneEntry>()
+    entries.push(.Leaf { id: pane })
+    ws.tabs.push(TabLayout { id, root: PaneNode { entries: move entries }, focused_pane: pane,
+        maximized_pane: .None, sync_inputs: false })
+    id
+}
+
+priv fn leaves(root: PaneNode) -> Vec<u64> {
+    let ids = Vec.new<u64>()
+    for entry in root.entries {
+        if entry is .Leaf { id } { ids.push(id) }
+    }
+    ids
+}
+
+pub fn split_active(mut ws: WorkspaceLayout, dir: SplitDir) -> Option<u64> {
+    if ws.tabs.is_empty() { return .None }
+    let a = ws.active_tab
+    let pane = ws.next_pane_id
+    for i in 0..ws.tabs[a].root.entries.len() {
+        if ws.tabs[a].root.entries[i] is .Leaf { id } {
+            if id == ws.tabs[a].focused_pane {
+                ws.tabs[a].root.entries.insert(i, .Split { dir, ratio: 0.5 }) ?? ()
+                ws.tabs[a].root.entries.insert(i + 2, .Leaf { id: pane }) ?? ()
+                ws.next_pane_id += 1
+                ws.tabs[a].focused_pane = pane
+                ws.tabs[a].maximized_pane = .None
+                return .Some(pane)
+            }
+        }
+    }
+    .None
+}
+
+pub fn close_tab(mut ws: WorkspaceLayout, tab_idx: u64) -> Vec<u64> {
+    let .Some(tab) = ws.tabs.try_remove(tab_idx) else { return Vec.new() }
+    if ws.active_tab > tab_idx || (ws.active_tab == ws.tabs.len() && ws.active_tab > 0) {
+        ws.active_tab -= 1
+    }
+    leaves(tab.root)
+}
+
+priv fn close_others(mut ws: WorkspaceLayout, right_only: bool) -> Vec<u64> {
+    let ids = Vec.new<u64>()
+    let i = if right_only { ws.active_tab + 1 } else { 0 }
+    loop {
+        if i >= ws.tabs.len() { break }
+        if i == ws.active_tab { i += 1 } else {
+            let removed = close_tab(mut ws, i)
+            for id in removed { ids.push(id) }
+        }
+    }
+    ids
+}
+
+pub fn close_other_tabs(mut ws: WorkspaceLayout) -> Vec<u64> { close_others(mut ws, false) }
+pub fn close_tabs_right(mut ws: WorkspaceLayout) -> Vec<u64> { close_others(mut ws, true) }
+
+priv fn collapse(mut tab: TabLayout) {
+    let parents = Vec.new<u64>()
+    let sibling = Vec.new<bool>()
+    for i in 0..tab.root.entries.len() {
+        match tab.root.entries[i] {
+            .Split { .. } => {
+                parents.push(i)
+                sibling.push(false)
+            },
+            .Leaf { id } => {
+                if id == tab.focused_pane {
+                    let parent = parents[parents.len() - 1]
+                    let _ = tab.root.entries.try_remove(i)
+                    let _ = tab.root.entries.try_remove(parent)
+                    let ids = leaves(tab.root)
+                    let before: u64 = 0
+                    for j in 0..parent {
+                        if tab.root.entries[j] is .Leaf { .. } { before += 1 }
+                    }
+                    tab.focused_pane = ids[before]
+                    tab.maximized_pane = .None
+                    return
+                }
+                loop {
+                    let last = parents.len() - 1
+                    if !sibling[last] { sibling[last] = true; break }
+                    parents.truncate(last)
+                    sibling.truncate(last)
+                }
+            },
+        }
+    }
+}
+
+pub fn close_active_pane(mut ws: WorkspaceLayout) -> CloseResult {
+    let a = ws.active_tab
+    if ws.tabs.is_empty() { return CloseResult { removed: Vec.new(), empty: true } }
+    if ws.tabs[a].root.entries.len() == 1 {
+        let removed = close_tab(mut ws, a)
+        return CloseResult { removed: move removed, empty: ws.tabs.is_empty() }
+    }
+    let removed = Vec.new<u64>()
+    removed.push(ws.tabs[a].focused_pane)
+    collapse(mut ws.tabs[a])
+    CloseResult { removed: move removed, empty: false }
+}
+
+priv fn wrapped(index: u64, delta: i64, n: u64) -> u64 {
+    let d = delta % n.to_i64()
+    ((index.to_i64() + d + n.to_i64()) % n.to_i64()).to_u64()
+}
+
+pub fn cycle_tab(mut ws: WorkspaceLayout, delta: i64) {
+    if !ws.tabs.is_empty() { ws.active_tab = wrapped(ws.active_tab, delta, ws.tabs.len()) }
+}
+pub fn select_tab(mut ws: WorkspaceLayout, index: u64) {
+    if index < ws.tabs.len() { ws.active_tab = index }
+}
+pub fn select_last_tab(mut ws: WorkspaceLayout) {
+    if !ws.tabs.is_empty() { ws.active_tab = ws.tabs.len() - 1 }
+}
+pub fn move_tab_left(mut ws: WorkspaceLayout) {
+    let i = ws.active_tab
+    if i > 0 { ws.tabs.swap(i, i - 1); ws.active_tab -= 1 }
+}
+pub fn move_tab_right(mut ws: WorkspaceLayout) {
+    let i = ws.active_tab
+    if i + 1 < ws.tabs.len() { ws.tabs.swap(i, i + 1); ws.active_tab += 1 }
+}
+
+pub fn focus_pane(mut ws: WorkspaceLayout, pane_id: u64) -> bool {
+    let a = ws.active_tab
+    if ws.tabs.is_empty() { return false }
+    for entry in ws.tabs[a].root.entries {
+        if entry is .Leaf { id } {
+            if id == pane_id {
+                if ws.tabs[a].focused_pane != id { ws.tabs[a].maximized_pane = .None }
+                ws.tabs[a].focused_pane = id
+                return true
+            }
+        }
+    }
+    false
+}
+
+pub fn cycle_pane(mut ws: WorkspaceLayout, delta: i64) {
+    if ws.tabs.is_empty() { return }
+    let a = ws.active_tab
+    let ids = leaves(ws.tabs[a].root)
+    for i in 0..ids.len() {
+        if ids[i] == ws.tabs[a].focused_pane {
+            ws.tabs[a].focused_pane = ids[wrapped(i, delta, ids.len())]
+            ws.tabs[a].maximized_pane = .None
+            return
+        }
+    }
+}
+
+pub fn toggle_maximize_pane(mut ws: WorkspaceLayout) {
+    let a = ws.active_tab
+    if ws.tabs.is_empty() || ws.tabs[a].root.entries.len() == 1 { return }
+    ws.tabs[a].maximized_pane = if ws.tabs[a].maximized_pane is .Some(_) { .None }
+        else { .Some(ws.tabs[a].focused_pane) }
+}
+
+pub fn toggle_sync_inputs(mut ws: WorkspaceLayout) -> bool {
+    if ws.tabs.is_empty() { return false }
+    let a = ws.active_tab
+    ws.tabs[a].sync_inputs = !ws.tabs[a].sync_inputs
+    ws.tabs[a].sync_inputs
+}
+
+pub fn input_target_panes(ws: WorkspaceLayout) -> Vec<u64> {
+    let ids = Vec.new<u64>()
+    if !ws.tabs.is_empty() {
+        let a = ws.active_tab
+        if ws.tabs[a].sync_inputs { return leaves(ws.tabs[a].root) }
+        ids.push(ws.tabs[a].focused_pane)
+    }
+    ids
+}
+
+
+priv fn rects(root: PaneNode, bounds: PaneRect) -> Vec<PaneRect> {
+    let pending = Vec.new<PaneRect>()
+    let result = Vec.new<PaneRect>()
+    pending.push(bounds)
+    for entry in root.entries {
+        let r = pending.pop() ?? bounds
+        match entry {
+            .Leaf { id } => { r.pane_id = id; result.push(r) },
+            .Split { dir, ratio } => {
+                let other = r
+                match dir {
+                    .Horizontal => {
+                        r.w = r.w * ratio
+                        other.x += r.w
+                        other.w -= r.w
+                    },
+                    .Vertical => {
+                        r.h = r.h * ratio
+                        other.y += r.h
+                        other.h -= r.h
+                    },
+                }
+                pending.push(other)
+                pending.push(r)
+            },
+        }
+    }
+    result
+}
+
+pub fn visible_rects(ws: WorkspaceLayout, x: f32, y: f32, w: f32, h: f32) -> Vec<PaneRect> {
+    if ws.tabs.is_empty() { return Vec.new() }
+    let a = ws.active_tab
+    if ws.tabs[a].maximized_pane is .Some(id) {
+        let result = Vec.new<PaneRect>()
+        result.push(PaneRect { pane_id: id, x, y, w, h })
+        return result
+    }
+    rects(ws.tabs[a].root, PaneRect { pane_id: 0, x, y, w, h })
+}
+
+priv fn approx_eq(a: f32, b: f32) -> bool {
+    let d = a - b
+    d > -0.001 && d < 0.001
+}
+
+@derive(Copy, Eq)
+pub struct SplitDivider {
+    entry_index: u64,
+    dir: SplitDir,
+    pos: f32,
+}
+
+@derive(Copy)
+pub struct DividerRect {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    dir: SplitDir,
+}
+
+pub fn divider_rect(ws: WorkspaceLayout, entry_index: u64, x: f32, y: f32, w: f32, h: f32) -> Option<DividerRect> {
+    if ws.tabs.is_empty() { return .None }
+    let a = ws.active_tab
+    if ws.tabs[a].maximized_pane is .Some(_) { return .None }
+    let pending = Vec.new<PaneRect>()
+    pending.push(PaneRect { pane_id: 0, x, y, w, h })
+    for i in 0..ws.tabs[a].root.entries.len() {
+        let r = pending.pop() ?? PaneRect { pane_id: 0, x, y, w, h }
+        match ws.tabs[a].root.entries[i] {
+            .Leaf { .. } => {},
+            .Split { dir, ratio } => {
+                if i == entry_index {
+                    return match dir {
+                        .Horizontal => .Some(DividerRect { x: r.x + r.w * ratio - 1.5, y: r.y, w: 3.0, h: r.h, dir }),
+                        .Vertical => .Some(DividerRect { x: r.x, y: r.y + r.h * ratio - 1.5, w: r.w, h: 3.0, dir }),
+                    }
+                }
+                let other = r
+                match dir {
+                    .Horizontal => {
+                        r.w = r.w * ratio
+                        other.x += r.w
+                        other.w -= r.w
+                    },
+                    .Vertical => {
+                        r.h = r.h * ratio
+                        other.y += r.h
+                        other.h -= r.h
+                    },
+                }
+                pending.push(other)
+                pending.push(r)
+            },
+        }
+    }
+    .None
+}
+
+pub fn find_divider_at(ws: WorkspaceLayout, x: f32, y: f32, w: f32, h: f32, px: f32, py: f32, tol: f32) -> Option<SplitDivider> {
+    if ws.tabs.is_empty() { return .None }
+    let a = ws.active_tab
+    if ws.tabs[a].maximized_pane is .Some(_) { return .None }
+    let pending = Vec.new<PaneRect>()
+    pending.push(PaneRect { pane_id: 0, x, y, w, h })
+    let best: Option<SplitDivider> = .None
+    let best_dist = tol + 1.0
+    for i in 0..ws.tabs[a].root.entries.len() {
+        let r = pending.pop() ?? PaneRect { pane_id: 0, x, y, w, h }
+        match ws.tabs[a].root.entries[i] {
+            .Leaf { .. } => {},
+            .Split { dir, ratio } => {
+                let other = r
+                match dir {
+                    .Horizontal => {
+                        let pos = r.x + r.w * ratio
+                        let d = px - pos
+                        if d < 0.0 { d = -d }
+                        if d <= tol && py >= r.y && py <= r.y + r.h && d < best_dist {
+                            best_dist = d
+                            best = .Some(SplitDivider { entry_index: i, dir, pos })
+                        }
+                        r.w = r.w * ratio
+                        other.x += r.w
+                        other.w -= r.w
+                    },
+                    .Vertical => {
+                        let pos = r.y + r.h * ratio
+                        let d = py - pos
+                        if d < 0.0 { d = -d }
+                        if d <= tol && px >= r.x && px <= r.x + r.w && d < best_dist {
+                            best_dist = d
+                            best = .Some(SplitDivider { entry_index: i, dir, pos })
+                        }
+                        r.h = r.h * ratio
+                        other.y += r.h
+                        other.h -= r.h
+                    },
+                }
+                pending.push(other)
+                pending.push(r)
+            },
+        }
+    }
+    best
+}
+
+priv fn clamp_ratio(ratio: f32) -> f32 {
+    if !std.f32.is_finite(ratio) { return 0.5 }
+    if ratio < 0.15 { return 0.15 }
+    if ratio > 0.85 { return 0.85 }
+    ratio
+}
+
+priv fn set_split_ratio_value(mut ws: WorkspaceLayout, entry_index: u64, ratio: f32) -> bool {
+    if ws.tabs.is_empty() { return false }
+    let a = ws.active_tab
+    if entry_index >= ws.tabs[a].root.entries.len() { return false }
+    match ws.tabs[a].root.entries[entry_index] {
+        .Leaf { .. } => false,
+        .Split { dir, .. } => {
+            ws.tabs[a].root.entries[entry_index] = .Split { dir, ratio: clamp_ratio(ratio) }
+            true
+        },
+    }
+}
+
+pub fn set_split_ratio(mut ws: WorkspaceLayout, entry_index: u64, x: f32, y: f32, w: f32, h: f32, px: f32, py: f32) -> bool {
+    if ws.tabs.is_empty() { return false }
+    let a = ws.active_tab
+    if ws.tabs[a].maximized_pane is .Some(_) { return false }
+    let pending = Vec.new<PaneRect>()
+    pending.push(PaneRect { pane_id: 0, x, y, w, h })
+    for i in 0..ws.tabs[a].root.entries.len() {
+        let r = pending.pop() ?? PaneRect { pane_id: 0, x, y, w, h }
+        match ws.tabs[a].root.entries[i] {
+            .Leaf { .. } => {},
+            .Split { dir, ratio } => {
+                if i == entry_index {
+                    let next = match dir {
+                        .Horizontal => if r.w > 0.0 { (px - r.x) / r.w } else { ratio },
+                        .Vertical => if r.h > 0.0 { (py - r.y) / r.h } else { ratio },
+                    }
+                    return set_split_ratio_value(mut ws, i, next)
+                }
+                let other = r
+                match dir {
+                    .Horizontal => {
+                        r.w = r.w * ratio
+                        other.x += r.w
+                        other.w -= r.w
+                    },
+                    .Vertical => {
+                        r.h = r.h * ratio
+                        other.y += r.h
+                        other.h -= r.h
+                    },
+                }
+                pending.push(other)
+                pending.push(r)
+            },
+        }
+    }
+    false
+}
+
+priv fn distance(a: PaneRect, b: PaneRect, dir: NavDir) -> Option<f32> {
+    let dx = b.x + b.w * 0.5 - a.x - a.w * 0.5
+    let dy = b.y + b.h * 0.5 - a.y - a.h * 0.5
+    let adjacent = match dir {
+        .Left => approx_eq(b.x + b.w, a.x) && b.y < a.y + a.h && a.y < b.y + b.h,
+        .Right => approx_eq(a.x + a.w, b.x) && b.y < a.y + a.h && a.y < b.y + b.h,
+        .Up => approx_eq(b.y + b.h, a.y) && b.x < a.x + a.w && a.x < b.x + b.w,
+        .Down => approx_eq(a.y + a.h, b.y) && b.x < a.x + a.w && a.x < b.x + b.w,
+    }
+    if adjacent { .Some(dx * dx + dy * dy) } else { .None }
+}
+
+pub fn navigate_pane(mut ws: WorkspaceLayout, dir: NavDir) {
+    if ws.tabs.is_empty() { return }
+    let a = ws.active_tab
+    let all = rects(ws.tabs[a].root, PaneRect { pane_id: 0, x: 0.0, y: 0.0, w: 1.0, h: 1.0 })
+    for r in all {
+        if r.pane_id == ws.tabs[a].focused_pane {
+            let best: f32 = 3.0
+            for candidate in all {
+                if distance(r, candidate, dir) is .Some(d) {
+                    if d < best {
+                        best = d
+                        ws.tabs[a].focused_pane = candidate.pane_id
+                        ws.tabs[a].maximized_pane = .None
+                    }
+                }
+            }
+            return
+        }
+    }
+}

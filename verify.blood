@@ -1,0 +1,110 @@
+namespace warped.app
+
+priv fn key(mut a: AppState,code: i32,mods: u32) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    host(mut a,ui.engine.HostEvent { kind: ui.engine.EV_KEY,mods,a: code,b: 0,t_ns: 100000000 }, "")
+}
+
+priv fn mouse(mut a: AppState,kind: u32,x: i32,y: i32,mods: u32,now: u64) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    host(mut a,ui.engine.HostEvent { kind,mods,a: x*16,b: y*16,t_ns: now },"")
+}
+
+pub fn verify_workspace(mut a: AppState) -> bool needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    let start = active(a)
+    key(mut a,'t',3)
+    if a.layout.tabs.len()!=2 { return false }
+    key(mut a,9,3)
+    if active(a)!=start { return false }
+    key(mut a,9,1)
+    key(mut a,63276,3)
+    key(mut a,63235,3)
+    key(mut a,'1',1)
+    key(mut a,'9',1)
+    key(mut a,'d',3)
+    key(mut a,'e',3)
+    if rects(a).len()!=3 { return false }
+    key(mut a,63232,5)
+    key(mut a,63233,5)
+    key(mut a,63234,5)
+    key(mut a,63235,5)
+    key(mut a,'[',3)
+    key(mut a,']',3)
+    key(mut a,13,3)
+    if rects(a).len()!=1 { return false }
+    key(mut a,13,3)
+    key(mut a,'i',5)
+    if warped.layout.input_target_panes(a.layout).len()!=3 { return false }
+    key(mut a,'v',3)
+    if !a.paste_requested { return false }
+    paste(mut a," ")
+    key(mut a,'i',5)
+    key(mut a,'=',1)
+    if a.font_size <= a.config.appearance.font_size { return false }
+    key(mut a,'-',1)
+    key(mut a,'0',1)
+    key(mut a,'w',3)
+    key(mut a,'w',3)
+    key(mut a,'w',3)
+    active(a)==start && a.sessions.len()==1
+}
+
+pub fn verify_content(mut a: AppState) -> bool needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    warped.session.feed(mut a.sessions[0],"\x1b]133;A\x07\x1b]133;B\x07echo\r\n\x1b]133;C\x07Hello hello\r\n\x1b]133;D;0\x07",1)
+    key(mut a,'f',3)
+    for cp in [104i32,101,108,108,111] {
+        host(mut a,ui.engine.HostEvent {kind:ui.engine.EV_TEXT,mods:0,a:0,b:cp,t_ns:2},"")
+    }
+    if a.sessions[0].find.matches.len()!=2 { return false }
+    key(mut a,13,0)
+    if a.sessions[0].find.active_index!=1 { return false }
+    key(mut a,13,2)
+    key(mut a,'c',4)
+    key(mut a,'r',4)
+    if !a.sessions[0].find.use_regex || a.sessions[0].find.matches.len()!=1 { return false }
+    key(mut a,27,0)
+    key(mut a,63232,1)
+    key(mut a,63232,3)
+    key(mut a,63233,3)
+    key(mut a,'c',7)
+    if a.sessions[0].clipboard != .Some("Hello hello") { return false }
+    key(mut a,63233,1)
+    for code in [63276i32,63277,63273,63275] { key(mut a,code,2) }
+    mouse(mut a,ui.engine.EV_DOWN,10,45,5,1000000000)
+    mouse(mut a,ui.engine.EV_MOVE,28,61,5,1010000000)
+    mouse(mut a,ui.engine.EV_UP,28,61,5,1020000000)
+    key(mut a,'c',1)
+    if a.sessions[0].clipboard != .Some("ech\nHel") { return false }
+    for n in 0..2 {
+        mouse(mut a,ui.engine.EV_DOWN,12,61,0,2000000000+n*50000000)
+        mouse(mut a,ui.engine.EV_UP,12,61,0,2010000000+n*50000000)
+    }
+    key(mut a,'c',3)
+    if a.sessions[0].clipboard != .Some("Hello") { return false }
+    key(mut a,'k',3)
+    a.sessions[0].blocks.blocks.is_empty()
+}
+
+pub fn verify_all() -> bool needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    let a = new(warped.config.WarpedConfig {},warped.config.CliArgs {},false,0)
+    let ok = verify_workspace(mut a) && verify_content(mut a)
+    key(mut a,'t',3)
+    key(mut a,'t',3)
+    key(mut a,'2',1)
+    let right = warped.layout.close_tabs_right(mut a.layout)
+    remove(mut a,right)
+    let rest = warped.layout.close_other_tabs(mut a.layout)
+    remove(mut a,rest)
+    let single = a.sessions.len() == 1
+    close(move a)
+    let fixture: Vec<str> = ["echo","Hello hello"]
+    let sample = warped.find.FindState { query: "hello" }
+    warped.find.search_lines(mut sample,fixture.view_of(),0)
+    let b = warped.blocks.Block { id: 1,prompt_row: 0,command_row: .Some(0),output_start_row: .Some(1),end_row: .Some(1),exit_code: .Some(0),bookmarked: false }
+    ok && single && sample.matches.len()==2 && warped.blocks.extract_block_text(fixture.view_of(),0,b,true)=="Hello hello"
+}
+
+pub fn output_ready(s: warped.session.PaneSession) -> bool {
+    for row in 0..s.pane.term.rows() {
+        if s.pane.term.row_text(row).trim()=="WARPED_VERIFY_OK" { return true }
+    }
+    false
+}

@@ -1,0 +1,362 @@
+namespace warped.session
+
+test "streamed markers retain exact rows and exit status" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1, warped.config.WarpedConfig {}, "")
+        feed(mut s, "\x1b]13", 1)
+        feed(mut s, "3;A\x07$ \x1b]133;B\x07echo ok\r\n\x1b]133;C\x07ok\r\n\x1b]133;D;12\x1b", 2)
+        feed(mut s, "\\\x1b]133;A\x07", 3)
+        assert s.blocks.blocks.len() == 2
+        assert s.blocks.blocks[0].exit_code == .Some(12)
+        assert warped.blocks.extract_terminal_text(s.pane.term,s.blocks.blocks[0],true) == "ok"
+        close(move s)
+    }
+}
+
+test "OSC clipboard permissions, title, bracketed paste and device reports" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1, warped.config.WarpedConfig {}, "")
+        feed(mut s, "\x1b]2;demo\x07\x1b]52;c;b2s=\x07\x1b[?2004h", 1)
+        assert s.title == "demo"
+        assert s.clipboard == .Some("ok")
+        s.osc52_mode = .Disabled
+        feed(mut s, "\x1b]52;c;eA==\x07", 2)
+        assert s.clipboard == .Some("ok")
+        write_paste(mut s,"hello")
+        assert (s.captured.to_str() ?? "") == "\x1b[200~hello\x1b[201~"
+        s.captured.clear()
+        feed(mut s, "\x1b[6n", 3)
+        assert !s.captured.is_empty()
+        close(move s)
+    }
+}
+
+test "live ConPTY shell output reaches the terminal screen" {
+    provide { pty.PtySys, std.os.Libc, ui.WindowHost } {
+        let s = new(1, warped.config.WarpedConfig {}, "")
+        let win = std.os.target_os() == 2u8
+        let args: Vec<str> = if win { ["/d","/c","echo WARPED_BLOOD_PTY_OK"] } else { ["-c","echo WARPED_BLOOD_PTY_OK"] }
+        let ok = try { spawn(mut s, if win { "cmd.exe" } else { "/bin/sh" }, args.view_of())?; true } catch { std.sys.IoError { .. } => false }
+        assert ok
+        let found = false
+        for i in 0..500 {
+            poll(mut s,i*10000000)
+            for row in 0..s.pane.term.rows() {
+                if s.pane.term.row_text(row).contains("WARPED_BLOOD_PTY_OK") { found = true }
+            }
+            if found || s.exited { break }
+            ui.WindowHost.wait(10)
+        }
+        shutdown(mut s)
+        assert found
+        close(move s)
+    }
+}
+
+
+test "PowerShell pre-accept marker excludes the command and decodes OSC 7" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1, warped.config.WarpedConfig {}, "")
+        s.is_powershell = true
+        feed(mut s,"\x1b]7;file://host/D:/my%20project\x07\x1b]133;A\x07PS> \x1b]133;B\x07echo result\x1b]133;C\x07\r\nresult\r\n\x1b]133;D;0\x07",1)
+        assert s.cwd.ends_with("D:/my project")
+        assert warped.blocks.extract_terminal_text(s.pane.term,s.blocks.blocks[0],true) == "result"
+        close(move s)
+    }
+}
+
+test "indexed and RGB styles survive alternate screen restoration" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1, warped.config.WarpedConfig {}, "")
+        feed(mut s,"\x1b[38;5;196mA\x1b[38;2;10;200;50mB\x1b[0m\r\nprimary",1)
+        assert s.pane.term.style_at(0,0).fg() == .Indexed(196)
+        assert s.pane.term.style_at(0,1).fg() == .Rgb { r: 10, g: 200, b: 50 }
+        feed(mut s,"\x1b[?1049h\x1b[Halt",2)
+        assert s.pane.term.is_alt_screen()
+        assert s.pane.term.row_text(0).trim() == "alt"
+        feed(mut s,"\x1b[?1049l",3)
+        assert !s.pane.term.is_alt_screen()
+        assert s.pane.term.row_text(0).trim() == "AB"
+        assert s.pane.term.row_text(1).trim() == "primary"
+        assert s.pane.term.style_at(0,0).fg() == .Indexed(196)
+        close(move s)
+    }
+}
+
+test "configured cursor survives clearing and accepts runtime DECSCUSR" {
+    provide { pty.PtySys, std.os.Libc } {
+        let cfg = warped.config.WarpedConfig {}
+        for shape in [warped.config.CursorKind.Block,.Beam,.Underline] {
+            cfg.appearance.cursor = shape
+            let expected: vt.CursorShape = match shape { .Beam => .Bar, .Block => .Block, .Underline => .Underline }
+            for blink in [true,false] {
+                cfg.appearance.cursor_blink = blink
+                let s = new(1,cfg,"")
+                assert s.pane.term.cursor().shape == expected
+                assert s.pane.term.cursor().blink == blink
+                assert s.pane.cursor_blink_enabled == blink
+                clear_blocks(mut s,1)
+                assert s.pane.term.cursor().shape == expected
+                assert s.pane.term.cursor().blink == blink
+                feed(mut s,"\x1b[6 q",2)
+                assert s.pane.term.cursor().shape == .Bar
+                feed(mut s,"\x1b[4 q",3)
+                assert s.pane.term.cursor().shape == .Underline
+                feed(mut s,"\x1b[2 q",4)
+                assert s.pane.term.cursor().shape == .Block
+                assert !s.pane.term.cursor().blink
+                close(move s)
+            }
+        }
+    }
+}
+
+test "OSC titles and clipboard writes never permit clipboard readback" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1,warped.config.WarpedConfig {},"")
+        feed(mut s,"\x1b]0;WindowTitle\x07",1)
+        assert s.title == "WindowTitle"
+        feed(mut s,"\x1b]2;TabTitle\x07",2)
+        assert s.title == "TabTitle"
+        for mode in [warped.config.Osc52Mode.WriteOnly,.Disabled] {
+            s.osc52_mode = mode
+            s.clipboard = .None
+            feed(mut s,"\x1b]52;c;aGk=\x07",3)
+            if mode == .WriteOnly { assert s.clipboard == .Some("hi") }
+            else { assert s.clipboard == .None }
+            s.clipboard = .Some("private")
+            feed(mut s,"\x1b]52;c;?\x07",4)
+            assert s.clipboard == .Some("private")
+            assert s.captured.is_empty()
+        }
+        close(move s)
+    }
+}
+
+test "Kitty progressive enhancement stack replace and difference" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1,warped.config.WarpedConfig {},"")
+        feed(mut s,"\x1b[>1u\x1b[?u\x1b[>4u\x1b[?u\x1b[>16u\x1b[?u\x1b[>9u\x1b[?u\x1b[<1u\x1b[?u\x1b[<2u\x1b[?u\x1b[<1u\x1b[?u",1)
+        assert (s.captured.to_str() ?? "") == "\x1b[?1u\x1b[?4u\x1b[?16u\x1b[?9u\x1b[?16u\x1b[?1u\x1b[?0u"
+        s.captured.clear()
+        feed(mut s,"\x1b[=3;1u\x1b[?u\x1b[=1;3u\x1b[?u\x1b[=20;2u\x1b[?u",2)
+        assert (s.captured.to_str() ?? "") == "\x1b[?3u\x1b[?2u\x1b[?22u"
+        close(move s)
+    }
+}
+
+test "DEC scrolling margins save restore and insert delete lines and characters" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1,warped.config.WarpedConfig {},"")
+        feed(mut s,"header\r\nA\r\nB\r\nC\r\nD\r\nfooter\x1b[2;5r\x1b[5;1H\n",1)
+        let rows = ["header","B","C","D","","footer"]
+        for i in 0..6 { assert s.pane.term.row_text(i).trim() == rows[i] }
+        feed(mut s,"\x1b[3;1H\x1b[L",2)
+        assert s.pane.term.row_text(2).trim() == "" && s.pane.term.row_text(3).trim() == "C"
+        feed(mut s,"\x1b[M\x1b[3;2H\x1b7\x1b[5;8H\x1b8at",3)
+        assert s.pane.term.row_text(2).trim() == "Cat"
+        feed(mut s,"\x1b[3;2H\x1b[2@",4)
+        assert s.pane.term.row_text(2).trim() == "C  at"
+        feed(mut s,"\x1b[2P",5)
+        assert s.pane.term.row_text(2).trim() == "Cat"
+        assert s.pane.term.row_text(5).trim() == "footer"
+        close(move s)
+    }
+}
+
+test "SGR attributes indexed and RGB foreground background reset" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1,warped.config.WarpedConfig {},"")
+        feed(mut s,"\x1b[1;3;4;7;9;38;5;196;48;5;25mA\x1b[38;2;11;22;33;48;2;44;55;66mB\x1b[0mC",1)
+        let a = s.pane.term.style_at(0,0)
+        assert a.attrs == (vt.ATTR_BOLD | vt.ATTR_ITALIC | vt.ATTR_REVERSE | vt.ATTR_STRIKE)
+        assert a.underline == .Single
+        assert a.fg == ui.tokens.PackedColor.indexed(196) && a.bg == ui.tokens.PackedColor.indexed(25)
+        let b = s.pane.term.style_at(0,1)
+        assert b.fg == ui.tokens.PackedColor.rgb(11,22,33) && b.bg == ui.tokens.PackedColor.rgb(44,55,66)
+        assert s.pane.term.style_at(0,2) == vt.Style {}
+        close(move s)
+    }
+}
+
+test "focus reports and synchronized output publish only complete frames" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1,warped.config.WarpedConfig {},"")
+        feed(mut s,"\x1b[?1004hbefore",1)
+        input(mut s,.Focus(true),2)
+        input(mut s,.Focus(false),3)
+        assert (s.captured.to_str() ?? "") == "\x1b[I\x1b[O"
+        feed(mut s,"\x1b[?2026h\r\x1b[Kaf",4)
+        assert s.pane.snap.rows[0].runs[0].text == "before"
+        feed(mut s,"ter",5)
+        assert s.pane.snap.rows[0].runs[0].text == "before"
+        feed(mut s,"\x1b[?2026l",6)
+        assert s.pane.snap.rows[0].runs[0].text == "after"
+        close(move s)
+    }
+}
+
+test "OSC 133 D parses negative exit codes and ignores trailing metadata" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1,warped.config.WarpedConfig {},"")
+        feed(mut s,"\x1b]133;A\x07$ \x1b]133;B\x07neg\r\n\x1b]133;C\x07out\r\n\x1b]133;D;-1\x07",1)
+        feed(mut s,"\x1b]133;A\x07$ \x1b]133;B\x07meta\r\n\x1b]133;C\x07ok\r\n\x1b]133;D;0;aid=1234\x07",2)
+        feed(mut s,"\x1b]133;A\x07$ \x1b]133;B\x07negmeta\r\n\x1b]133;C\x07x\r\n\x1b]133;D;-128;cmd=foo\x1b\\",3)
+        feed(mut s,"\x1b]133;A\x07$ \x1b]133;B\x07bare\r\n\x1b]133;C\x07y\r\n\x1b]133;D;-\x07",4)
+        feed(mut s,"\x1b]133;A\x07$ \x1b]133;B\x07nometa\r\n\x1b]133;C\x07z\r\n\x1b]133;D;;aid=9\x07",5)
+        assert s.blocks.blocks.len() == 5
+        assert s.blocks.blocks[0].exit_code == .Some(-1)
+        assert s.blocks.blocks[1].exit_code == .Some(0)
+        assert s.blocks.blocks[2].exit_code == .Some(-128)
+        assert s.blocks.blocks[3].exit_code == .None
+        assert s.blocks.blocks[4].exit_code == .None
+        assert s.pane.min_contrast == 4.5
+        close(move s)
+    }
+}
+
+test "light theme uses 7.0 min_contrast while dark theme uses 4.5" {
+    provide { pty.PtySys, std.os.Libc } {
+        let dark = new(1, warped.config.WarpedConfig {}, "")
+        assert dark.pane.min_contrast == 4.5
+        close(move dark)
+        let cfg = warped.config.WarpedConfig {}
+        cfg.appearance.theme = .Light
+        let light = new(1, cfg, "")
+        assert light.pane.min_contrast == 7.0
+        close(move light)
+    }
+}
+
+test "clear_blocks sends Ctrl+L only at idle prompt outside alt screen" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1, warped.config.WarpedConfig {}, "")
+        clear_blocks(mut s, 1)
+        assert s.captured.view_of() == [12u8]
+        s.captured.clear()
+
+        feed(mut s, "\x1b]133;A\x07$ \x1b]133;B\x07", 2)
+        clear_blocks(mut s, 3)
+        assert s.captured.view_of() == [12u8]
+        s.captured.clear()
+
+        feed(mut s, "\x1b]133;A\x07$ \x1b]133;B\x07ok\r\n\x1b]133;C\x07out\r\n\x1b]133;D;0\x07", 4)
+        clear_blocks(mut s, 5)
+        assert s.captured.view_of() == [12u8]
+        s.captured.clear()
+
+        feed(mut s, "\x1b]133;A\x07$ \x1b]133;B\x07sleep 10\r\n\x1b]133;C\x07running", 6)
+        clear_blocks(mut s, 7)
+        assert s.captured.is_empty()
+        assert s.blocks.blocks.is_empty()
+
+        feed(mut s, "\x1b[?1049h\x1b[Hvim", 8)
+        clear_blocks(mut s, 9)
+        assert s.captured.is_empty()
+        close(move s)
+    }
+}
+
+test "scrollback eviction shifts and clears find block_range and recomputes matches" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1, warped.config.WarpedConfig {}, "")
+        let initial = ""
+        for i in 0..20 { initial.push("row$i\r\n") }
+        feed(mut s, initial, 1)
+        s.find.open = true
+        warped.find.set_query(mut s.find, "row15")
+        s.find.block_range = .Some((10, 18))
+        warped.find.search_terminal(mut s.find, s.pane.term)
+        assert s.find.matches.len() == 1
+        assert s.find.matches[0].abs_row == 15
+
+        // Simulate partial eviction of 5 rows: block_range shifts (10,18) -> (5,13)
+        // and recompute_find immediately re-evaluates matches against the shifted range.
+        s.pane.term.primary.evicted_rows = 5
+        evictions(mut s)
+        assert s.find.block_range == .Some((5, 13))
+        assert s.find.matches.is_empty()
+
+        // Simulate full eviction past end=13 (delta=15): block_range clears to .None
+        // and recompute_find immediately restores matches from the unscoped buffer.
+        s.pane.term.primary.evicted_rows = 20
+        evictions(mut s)
+        assert s.find.block_range is .None
+        assert s.find.matches.len() == 1
+        assert s.find.matches[0].abs_row == 15
+        close(move s)
+    }
+}
+
+test "VT/xterm conformance: cursor movement, erase, scroll, tabs, DECOM, DECAWM, DECSTR, DSR, DA1" {
+    provide { pty.PtySys, std.os.Libc } {
+        let s = new(1, warped.config.WarpedConfig {}, "")
+        // Cursor positioning (CUP, CUU/CUD/CUF/CUB, CNL/CPL, CHA, VPA, HVP)
+        feed(mut s, "\x1b[3;5HX\x1b[2AY\x1b[1BZ\x1b[2CW\x1b[5DV", 1)
+        assert s.pane.term.row_text(2).trim() == "X"
+        assert s.pane.term.row_text(0).trim() == "Y"
+        assert s.pane.term.row_text(1).trim() == "VZ  W"
+        feed(mut s, "\x1b[4;1H\x1b[1E1\x1b[1F2\x1b[6G3\x1b[6d4\x1b[7;2f5", 2)
+        assert s.pane.term.row_text(4).trim() == "1"
+        assert s.pane.term.row_text(3).trim() == "2    3"
+        assert s.pane.term.row_text(5).trim() == "4"
+        assert s.pane.term.row_text(6).trim() == "5"
+
+        // Erase modes: EL 0/1/2, ECH, ED 0/1/2
+        feed(mut s, "\x1b[2J\x1b[Habcdef\x1b[1;4H\x1b[K", 3)
+        assert s.pane.term.row_text(0).trim() == "abc"
+        feed(mut s, "\x1b[1;1Habcdef\x1b[1;4H\x1b[1K", 4)
+        assert s.pane.term.row_text(0).trim() == "ef"
+        feed(mut s, "\x1b[1;1Habcdef\x1b[1;2H\x1b[2X", 5)
+        assert s.pane.term.row_text(0).trim() == "a  def"
+        feed(mut s, "\x1b[2K", 6)
+        assert s.pane.term.row_text(0).trim() == ""
+        feed(mut s, "\x1b[1;1Hr0\r\nr1\r\nr2\x1b[2;1H\x1b[J", 7)
+        assert s.pane.term.row_text(0).trim() == "r0"
+        assert s.pane.term.row_text(1).trim() == ""
+        assert s.pane.term.row_text(2).trim() == ""
+        feed(mut s, "\x1b[1;1Hr0\r\nr1\r\nr2\x1b[2;2H\x1b[1J", 8)
+        assert s.pane.term.row_text(0).trim() == ""
+        assert s.pane.term.row_text(2).trim() == "r2"
+
+        // Scroll up (SU) / scroll down (SD)
+        feed(mut s, "\x1b[2J\x1b[HL1\r\nL2\r\nL3\x1b[1S", 9)
+        assert s.pane.term.row_text(0).trim() == "L2"
+        assert s.pane.term.row_text(1).trim() == "L3"
+        feed(mut s, "\x1b[1T", 10)
+        assert s.pane.term.row_text(0).trim() == ""
+        assert s.pane.term.row_text(1).trim() == "L2"
+
+        // Tab stops: default 8-col tab, custom HTS, CHT, CBT, TBC
+        feed(mut s, "\x1b[2J\x1b[HA\tB", 11)
+        assert s.pane.term.row_text(0).trim() == "A       B"
+        feed(mut s, "\x1b[2J\x1b[3g\x1b[1;5H\x1bH\x1b[1;1H\x1b[IX", 12)
+        assert s.pane.term.row_text(0).trim() == "X"
+        assert s.pane.term.cursor().col == 5
+
+        // DECOM (origin mode within scroll margins) + DECAWM (no-wrap) + CSI s/u + DECSTR
+        feed(mut s, "\x1b[2J\x1b[2;5r\x1b[?6h\x1b[1;1HORIG", 13)
+        assert s.pane.term.row_text(1).trim() == "ORIG"
+        feed(mut s, "\x1b[?6l\x1b[r\x1b[2J\x1b[?7l\x1b[1;79HABCD\x1b[?7h", 14)
+        assert s.pane.term.row_text(0).trim().ends_with("AD")
+        assert s.pane.term.row_text(1).trim() == ""
+        feed(mut s, "\x1b[4;3H\x1b[s\x1b[1;1H\x1b[uS", 15)
+        assert s.pane.term.row_text(3).trim() == "S"
+        // DECSTR soft reset preserves cursor position while clearing SGR/DECOM; RIS (\x1bc) homes cursor.
+        feed(mut s, "\x1b[1;31m\x1b[!pR", 16)
+        assert s.pane.term.cursor().row == 3
+        assert s.pane.term.style_at(3, 3) == vt.Style {}
+        feed(mut s, "\x1bc", 17)
+        assert s.pane.term.cursor().row == 0 && s.pane.term.cursor().col == 0
+
+        // Exact DSR cursor position report (CSI 6 n) and Primary DA (CSI c)
+        s.captured.clear()
+        feed(mut s, "\x1b[5;9H\x1b[6n", 18)
+        assert (s.captured.to_str() ?? "") == "\x1b[5;9R"
+        s.captured.clear()
+        feed(mut s, "\x1b[c", 19)
+        let da1 = s.captured.to_str() ?? ""
+        assert da1.starts_with("\x1b[?") && da1.ends_with("c")
+        close(move s)
+    }
+}

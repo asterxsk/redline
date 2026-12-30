@@ -1,0 +1,315 @@
+namespace warped.session
+
+@derive(Eq)
+pub struct HoveredLink {
+    pub row: u64,
+    pub start_col: u64,
+    pub end_col: u64,
+    pub target: str,
+    pub resolved_target: str,
+}
+
+pub struct PaneSession {
+    pane_id: u64,
+    pane: ui.terminal.PaneState,
+    blocks: warped.blocks.BlockTracker,
+    find: warped.find.FindState,
+    rect_sel: Option<warped.selection.RectSelection> = .None,
+    pty_handle: Option<ui.terminal.LocalSession> = .None,
+    title: str = "", cwd: str = "", exited: bool = false, is_powershell: bool = false,
+    osc52_mode: warped.config.Osc52Mode, smart_selection: bool, mouse_reporting: bool,
+    last_evicted_rows: u64 = 0,
+    clipboard: Option<str> = .None, link: Option<str> = .None,
+    custom_hover: Option<HoveredLink> = .None,
+    captured: std.bytes.Bytes,
+    marker: u64 = 0, status: i32 = 0, has_status: bool = false,
+    status_neg: bool = false, status_state: u8 = 0, clear_esc: u8 = 0,
+    cell_w_ratio: f32 = 0.60, ascent_ratio: f32 = 1.02, descent_ratio: f32 = 0.30,
+    smart_pressed: bool = false, dragging_rect: bool = false, width: f32 = 0.0, height: f32 = 0.0,
+}
+
+pub fn metrics(mut s: PaneSession, cfg: warped.config.AppearanceConfig, size: f32) {
+    let pad = if s.pane.term.is_alt_screen() { cfg.alt_screen_padding } else { cfg.window_padding }
+    s.pane.set_metrics(ui.terminal.CellMetrics { cell_w: size * s.cell_w_ratio, cell_h: size * cfg.line_height_ratio,
+        ascent: size * s.ascent_ratio, descent: size * s.descent_ratio, pad_x: pad, pad_y: pad }, size)
+}
+
+pub fn new(id: u64, cfg: warped.config.WarpedConfig, cwd: str) -> PaneSession {
+    let kind: ui.terminal.ThemeKind = if cfg.appearance.theme == .Light { .Light } else { .Dark }
+    let pane = ui.terminal.PaneState.with_scrollback(24, 80, kind, cfg.terminal.scrollback_lines, .current())
+    pane.set_custom_theme(warped.theme.terminal_theme(cfg.appearance.theme), kind)
+    pane.term.set_palette(warped.theme.palette(cfg.appearance.theme))
+    pane.min_contrast = if cfg.appearance.theme == .Light { 7.0 } else { 4.5 }
+    pane.copy_on_select = cfg.terminal.copy_on_select
+    let blink = cfg.appearance.cursor_blink
+    pane.cursor_blink_enabled = blink
+    pane.term.feed_str(match cfg.appearance.cursor {
+        .Block => if blink { "\x1b[1 q" } else { "\x1b[2 q" },
+        .Underline => if blink { "\x1b[3 q" } else { "\x1b[4 q" },
+        .Beam => if blink { "\x1b[5 q" } else { "\x1b[6 q" },
+    })
+    let s = PaneSession { pane_id: id, pane: move pane, blocks: warped.blocks.BlockTracker.new(),
+        find: warped.find.FindState.new(), cwd: cwd.clone(), osc52_mode: cfg.terminal.osc52_mode,
+        smart_selection: cfg.terminal.smart_selection, mouse_reporting: cfg.terminal.mouse_reporting,
+        captured: std.bytes.Bytes.new() }
+    metrics(mut s, cfg.appearance, cfg.appearance.font_size)
+    s
+}
+
+pub fn spawn(mut s: PaneSession, program: str, args: [str]) needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
+    let env: Vec<(str,str)> = [("TERM_PROGRAM","vein")]
+    let live = ui.terminal.LocalSession.spawn_with_env(program, args, s.cwd, s.pane.term.size(), env.view_of())?
+    restore(mut s,move live)
+    s.exited = false
+}
+
+priv fn start(mut s: PaneSession, program: str) needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
+    let parts = program.replace("\\","/").split("/")
+    let name = parts[parts.len()-1].lower()
+    s.is_powershell = name == "pwsh" || name == "pwsh.exe" || name == "powershell" || name == "powershell.exe"
+    let args = Vec.new<str>()
+    if s.is_powershell {
+        args.push("-NoLogo")
+        args.push("-NoExit")
+        args.push("-Command")
+        args.push(ui.terminal.shell_integration_script(.PowerShell).replace(
+            r##"${esc}]9;9;${btPath}${bel}"##, r##"${esc}]7;file://$([Environment]::MachineName)/$(([uri]::new($btPath)).AbsolutePath.TrimStart('/'))${bel}"##))
+    }
+    spawn(mut s, program, args.view_of())?
+}
+
+pub fn launch(mut s: PaneSession, shell: Option<str>) needs { pty.PtySys, std.os.Libc, std.sys.Env } fails { std.sys.IoError } {
+    if shell is .Some(path) { start(mut s, path)?; return }
+    if std.os.target_os() == 2u8 {
+        for program in ["pwsh.exe","powershell.exe"] {
+            let ok = try { start(mut s, program)?; true } catch { std.sys.IoError { .. } => false }
+            if ok { return }
+        }
+        start(mut s, "cmd.exe")?
+    } else {
+        start(mut s, std.sys.Env.var("SHELL").unwrap_or("/bin/sh"))?
+    }
+}
+
+pub fn shutdown(mut s: PaneSession) needs { pty.PtySys, std.os.Libc } {
+    let old = std.mem.replace(mut s.pty_handle, .None)
+    if move old is .Some(h) { let _ = h.kill_and_close() }
+    s.exited = true
+}
+
+pub fn write_bytes(mut s: PaneSession, data: [u8]) needs { pty.PtySys, std.os.Libc } {
+    if s.exited { return }
+    let old = std.mem.replace(mut s.pty_handle, .None)
+    if move old is .Some(h) {
+        try { let _ = h.send(data)? } catch { std.sys.IoError { .. } => s.exited = true }
+        restore(mut s, move h)
+    } else { s.captured.push_bytes(data) }
+}
+
+pub fn write_paste(mut s: PaneSession, text: str) needs { pty.PtySys, std.os.Libc } {
+    let bytes = s.pane.term.encode_paste(text)
+    write_bytes(mut s, bytes.view_of())
+}
+
+priv fn apply(mut s: PaneSession, actions: Vec<ui.terminal.PaneAction>, remote: bool) needs { pty.PtySys, std.os.Libc } {
+    for action in actions {
+        match action {
+            .SendBytes(data) => write_bytes(mut s, data.view_of())
+            .TitleChanged(title) => s.title = title.clone()
+            .CwdChanged(path) => s.cwd = local_path(path)
+            .CopyText(text) => { if !remote || s.osc52_mode == .WriteOnly { s.clipboard = .Some(text.clone()) } }
+            .OpenLink(target) => match target {
+                .Url(url) => s.link = .Some(url.clone())
+                .File { path, .. } => s.link = .Some(path.clone())
+            }
+            .ResizePty { size, pixels } => {
+                if s.pty_handle is .Some(h) {
+                    try { h.resize(size, pixels)? } catch { std.sys.IoError { .. } => s.exited = true }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn cursor_row(s: PaneSession) -> u64 { s.pane.term.scrollback_len() + s.pane.term.cursor().row }
+
+priv fn recompute_find(mut s: PaneSession, shift_rows: u64) {
+    if !s.find.open || s.find.query.is_empty() { return }
+    let active = warped.find.active_match(s.find)
+    if s.pane.term.viewport_offset() == 0 { warped.find.search_terminal(mut s.find, s.pane.term) }
+    else {
+        let live = s.pane.term.clone()
+        live.scroll(.Bottom)
+        warped.find.search_terminal(mut s.find, live)
+    }
+    if active is .Some(hit) {
+        if hit.abs_row >= shift_rows {
+            let expected = warped.find.FindMatch { abs_row: hit.abs_row - shift_rows, start_col: hit.start_col, end_col: hit.end_col }
+            for i in 0..s.find.matches.len() {
+                if s.find.matches[i] == expected { s.find.active_index = i; break }
+            }
+        }
+    }
+}
+
+priv fn evictions(mut s: PaneSession) {
+    let now = s.pane.term.primary.evicted_rows
+    if now > s.last_evicted_rows {
+        let n = now - s.last_evicted_rows
+        warped.blocks.on_scrollback_evicted(mut s.blocks, n)
+        warped.find.on_scrollback_evicted(mut s.find, n)
+        if s.rect_sel is .Some(r) {
+            if r.anchor_row < n || r.head_row < n { s.rect_sel = .None }
+            else {
+                let next = r
+                next.anchor_row -= n
+                next.head_row -= n
+                s.rect_sel = .Some(next)
+            }
+        }
+        s.last_evicted_rows = now
+        recompute_find(mut s, n)
+        return
+    }
+    s.last_evicted_rows = now
+}
+
+// Split only at shell marks so each block records the cursor before later bytes move it.
+pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os.Libc } {
+    let actions = Vec.new<ui.terminal.PaneAction>()
+    let start = 0u64
+    let prefix = "\x1b]133;"
+    for i in 0..data.len() {
+        let b = data[i]
+        if (s.clear_esc == 3 || s.clear_esc == 4) && b == 74 {
+            let full = s.clear_esc == 4
+            s.clear_esc = 0
+            s.pane.feed_deferred(data[start..i+1], now, mut actions)
+            start = i+1
+            evictions(mut s)
+            if !s.pane.term.is_alt_screen() {
+                warped.blocks.on_screen_clear(mut s.blocks, if full { 0 } else { s.pane.term.scrollback_len() })
+            }
+        } else if s.clear_esc == 1 && b == 91 { s.clear_esc = 2 }
+        else if s.clear_esc == 2 && b == 50 { s.clear_esc = 3 }
+        else if s.clear_esc == 2 && b == 51 { s.clear_esc = 4 }
+        else { s.clear_esc = if b == 27 { 1 } else { 0 } }
+        if s.marker >= 65 && (b == 7 || b == 156 || (s.marker >= 256 && b == 92)) {
+            s.pane.feed_deferred(data[start..i+1], now, mut actions)
+            start = i+1
+            evictions(mut s)
+            let row = cursor_row(s)
+            let code = s.marker % 256
+            if code == 65 { warped.blocks.on_prompt_start(mut s.blocks, row) }
+            if code == 66 { warped.blocks.on_input_start(mut s.blocks, row) }
+            if code == 67 {
+                // PSReadLine emits C before AcceptLine advances to the output row.
+                let first = if s.is_powershell && s.pane.term.cursor().col > 0 { row+1 } else { row }
+                warped.blocks.on_command_exec(mut s.blocks, first)
+            }
+            if code == 68 {
+                let exit_val = if s.status_neg { -s.status } else { s.status }
+                warped.blocks.on_command_finished(mut s.blocks, if row > 0 && s.pane.term.cursor().col == 0 { row-1 } else { row },
+                    if s.has_status { .Some(exit_val) } else { .None })
+            }
+            s.marker = 0
+        } else if b == 27 {
+            s.marker = if s.marker >= 65 && s.marker < 256 { s.marker + 256 } else { 1 }
+        } else if s.marker < prefix.len() {
+            s.marker = if b == prefix.byte(s.marker) { s.marker + 1 } else { 0 }
+        } else if s.marker == prefix.len() {
+            s.marker = if b >= 65 && b <= 68 { b.to_u64() } else { 0 }
+            s.status = 0
+            s.has_status = false
+            s.status_neg = false
+            s.status_state = 0
+        } else if s.marker == 68 {
+            if s.status_state == 0 {
+                s.status_state = if b == ';' { 1 } else { 2 }
+            } else if s.status_state == 1 {
+                if b == '-' && !s.has_status && !s.status_neg { s.status_neg = true }
+                else if b >= 48 && b <= 57 && s.status < 100000000 {
+                    s.status = s.status * 10 + b.to_i32() - 48
+                    s.has_status = true
+                } else { s.status_state = 2 }
+            }
+        } else if s.marker >= 256 { s.marker = 0 }
+    }
+    if start < data.len() { s.pane.feed_deferred(data[start..data.len()], now, mut actions) }
+    if !data.is_empty() { s.custom_hover = .None }
+    s.pane.flush_snapshot()
+    evictions(mut s)
+    recompute_find(mut s, 0)
+    apply(mut s, actions, true)
+}
+
+pub fn input(mut s: PaneSession, event: ui.terminal.PaneInput, now: u64) needs { pty.PtySys, std.os.Libc } {
+    let actions = Vec.new<ui.terminal.PaneAction>()
+    s.pane.handle_input(event, now, mut actions)
+    apply(mut s, actions, false)
+}
+
+pub fn resize(mut s: PaneSession, w: f32, h: f32, now: u64) needs { pty.PtySys, std.os.Libc } {
+    s.width = w
+    s.height = h
+    input(mut s, .Resize { width_pt: w, height_pt: h }, now)
+}
+
+pub fn clear_blocks(mut s: PaneSession, now: u64) needs { pty.PtySys, std.os.Libc } {
+    let idle = s.blocks.blocks.is_empty()
+        || s.blocks.at_prompt
+        || warped.blocks.has_trailing_prompt(s.blocks)
+        || s.blocks.blocks[s.blocks.blocks.len() - 1].end_row is .Some(_)
+    let send_redraw = !s.pane.term.is_alt_screen() && idle
+    s.pane.clear_scrollback()
+    s.rect_sel = .None
+    s.custom_hover = .None
+    s.pane.selection = .None
+    s.pane.term.clear_selection()
+    s.marker = 0
+    s.clear_esc = 0
+    warped.blocks.clear(mut s.blocks)
+    feed(mut s, "\x1b[2J\x1b[H", now)
+    if send_redraw { write_bytes(mut s, "\x0c") }
+}
+
+pub fn poll(mut s: PaneSession, now: u64) needs { pty.PtySys, std.os.Libc } {
+    if s.exited { return }
+    let buf = std.bytes.Bytes.new()
+    let old = std.mem.replace(mut s.pty_handle, .None)
+    if move old is .Some(h) {
+        try {
+            if h.has_pending_tx() { let _ = h.flush_tx()? }
+            for _ in 0..8 {
+                match h.poll_read(mut buf)? {
+                    .Ready(_) => {}
+                    .Pending => break
+                    .Eof => { s.exited = true; break }
+                }
+            }
+        } catch { std.sys.IoError { .. } => s.exited = true }
+        restore(mut s, move h)
+    }
+    if !buf.is_empty() { feed(mut s, buf.view_of(), now) }
+    let actions = Vec.new<ui.terminal.PaneAction>()
+    s.pane.tick(now, mut actions)
+    apply(mut s, actions, false)
+    evictions(mut s)
+}
+priv fn restore(mut s: PaneSession, move live: ui.terminal.LocalSession) needs { pty.PtySys, std.os.Libc } {
+    let old = std.mem.replace(mut s.pty_handle, .Some(move live))
+    if move old is .Some(h) { let _ = h.kill_and_close() }
+}
+
+pub fn close(move s: PaneSession) needs { pty.PtySys, std.os.Libc } {
+    if move s.pty_handle is .Some(h) { let _ = h.kill_and_close() }
+}
+
+pub fn local_path(path: str) -> str {
+    let raw = ui.terminal.strip_file_uri_cwd(path)
+    if std.os.target_os() == 2u8 && raw.starts_with("/") && raw.len() > 2 && raw.byte(2) == ':' {
+        return raw[1..raw.len()].clone()
+    }
+    raw
+}

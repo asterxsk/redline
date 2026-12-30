@@ -1,0 +1,360 @@
+namespace warped.config
+
+@derive(Copy, Eq, Show)
+pub enum ThemeKind { Dark, Light }
+
+@derive(Copy, Eq, Show)
+pub enum CursorKind { Block, Beam, Underline }
+
+@derive(Copy, Eq, Show)
+pub enum Osc52Mode { Disabled, WriteOnly }
+
+@derive(Eq, Show)
+pub struct AppearanceConfig {
+    theme: ThemeKind = .Dark,
+    font_name: str = "JetBrainsMono NFM",
+    font_size: f32 = 13.0,
+    line_height_ratio: f32 = 1.25,
+    cursor: CursorKind = .Block,
+    cursor_blink: bool = true,
+    dim_inactive_panes: bool = true,
+    focus_pane_on_hover: bool = true,
+    window_padding: f32 = 8.0,
+    alt_screen_padding: f32 = 10.0,
+}
+
+@derive(Copy, Eq, Show)
+pub struct WindowConfig {
+    width: f32 = 1280.0,
+    height: f32 = 712.0,
+}
+
+@derive(Eq, Show)
+pub struct TerminalConfig {
+    shell: Option<str> = .None,
+    scrollback_lines: u64 = 10000,
+    osc52_mode: Osc52Mode = .WriteOnly,
+    copy_on_select: bool = false,
+    mouse_reporting: bool = true,
+    smart_selection: bool = true,
+}
+
+@derive(Eq, Show)
+pub struct WarpedConfig {
+    appearance: AppearanceConfig = AppearanceConfig {},
+    window: WindowConfig = WindowConfig {},
+    terminal: TerminalConfig = TerminalConfig {},
+}
+
+priv fn clamp_f32(value: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
+    if !std.f32.is_finite(value) { return fallback }
+    if value < lo { return lo }
+    if value > hi { return hi }
+    value
+}
+
+priv fn number(table: toml.Value, key: str, fallback: f32) -> f32 {
+    if table.get_float(key) is .Some(n) {
+        let value = n.to_f32()
+        if std.f32.is_finite(value) { return value }
+    }
+    if table.get_int(key) is .Some(n) {
+        let value = n.to_f32()
+        if std.f32.is_finite(value) { return value }
+    }
+    fallback
+}
+
+pub fn parse_toml(text: str) -> WarpedConfig {
+    let cfg = WarpedConfig {}
+    let root = try { toml.parse(text)? } catch { toml.Error { .. } => return cfg }
+    if root.get_table("appearance") is .Some(t) {
+        if t.get_str("theme") is .Some(value) {
+            if value == "light" { cfg.appearance.theme = .Light }
+        }
+        if t.get_str("font_name") is .Some(value) { cfg.appearance.font_name = value }
+        cfg.appearance.font_size = clamp_f32(number(t, "font_size", cfg.appearance.font_size), 6.0, 72.0, 13.0)
+        cfg.appearance.line_height_ratio = clamp_f32(number(t, "line_height_ratio", cfg.appearance.line_height_ratio), 0.8, 3.0, 1.25)
+        if t.get_str("cursor") is .Some(value) {
+            if value == "beam" { cfg.appearance.cursor = .Beam }
+            if value == "underline" { cfg.appearance.cursor = .Underline }
+        }
+        if t.get_bool("cursor_blink") is .Some(value) { cfg.appearance.cursor_blink = value }
+        if t.get_bool("dim_inactive_panes") is .Some(value) { cfg.appearance.dim_inactive_panes = value }
+        if t.get_bool("focus_pane_on_hover") is .Some(value) { cfg.appearance.focus_pane_on_hover = value }
+        cfg.appearance.window_padding = clamp_f32(number(t, "window_padding", cfg.appearance.window_padding), 0.0, 64.0, 8.0)
+        cfg.appearance.alt_screen_padding = clamp_f32(number(t, "alt_screen_padding", cfg.appearance.alt_screen_padding), 0.0, 64.0, 10.0)
+    }
+    if root.get_table("window") is .Some(t) {
+        cfg.window.width = clamp_f32(number(t, "width", cfg.window.width), 320.0, 7680.0, 1280.0)
+        cfg.window.height = clamp_f32(number(t, "height", cfg.window.height), 240.0, 4320.0, 712.0)
+    }
+    if root.get_table("terminal") is .Some(t) {
+        cfg.terminal.shell = t.get_str("shell")
+        if t.get_int("scrollback_lines") is .Some(n) {
+            if n >= 0 {
+                let u = n.to_u64()
+                cfg.terminal.scrollback_lines = if u < 100 { 100 } else if u > 1000000 { 1000000 } else { u }
+            }
+        }
+        if t.get_str("osc52_mode") is .Some(value) {
+            if value == "disabled" { cfg.terminal.osc52_mode = .Disabled }
+        }
+        if t.get_bool("copy_on_select") is .Some(value) { cfg.terminal.copy_on_select = value }
+        if t.get_bool("mouse_reporting") is .Some(value) { cfg.terminal.mouse_reporting = value }
+        if t.get_bool("smart_selection") is .Some(value) { cfg.terminal.smart_selection = value }
+    }
+    cfg
+}
+
+pub fn to_toml(cfg: WarpedConfig) -> str {
+    let out = ""
+    out.push("[appearance]\n")
+    let theme = match cfg.appearance.theme { .Dark => "dark", .Light => "light" }
+    out.push("theme = ${toml.format_toml_string(theme)}\n")
+    out.push("font_name = ${toml.format_toml_string(cfg.appearance.font_name)}\n")
+    out.push("font_size = ${cfg.appearance.font_size}\n")
+    out.push("line_height_ratio = ${cfg.appearance.line_height_ratio}\n")
+    let cursor = match cfg.appearance.cursor { .Block => "block", .Beam => "beam", .Underline => "underline" }
+    out.push("cursor = ${toml.format_toml_string(cursor)}\n")
+    out.push("cursor_blink = ${cfg.appearance.cursor_blink}\n")
+    out.push("dim_inactive_panes = ${cfg.appearance.dim_inactive_panes}\n")
+    out.push("focus_pane_on_hover = ${cfg.appearance.focus_pane_on_hover}\n")
+    out.push("window_padding = ${cfg.appearance.window_padding}\n")
+    out.push("alt_screen_padding = ${cfg.appearance.alt_screen_padding}\n")
+    out.push("\n[window]\n")
+    out.push("width = ${cfg.window.width}\n")
+    out.push("height = ${cfg.window.height}\n")
+    out.push("\n[terminal]\n")
+    if cfg.terminal.shell is .Some(shell) { out.push("shell = ${toml.format_toml_string(shell)}\n") }
+    out.push("scrollback_lines = ${cfg.terminal.scrollback_lines}\n")
+    let osc52_mode = match cfg.terminal.osc52_mode { .WriteOnly => "write_only", .Disabled => "disabled" }
+    out.push("osc52_mode = ${toml.format_toml_string(osc52_mode)}\n")
+    out.push("copy_on_select = ${cfg.terminal.copy_on_select}\n")
+    out.push("mouse_reporting = ${cfg.terminal.mouse_reporting}\n")
+    out.push("smart_selection = ${cfg.terminal.smart_selection}\n")
+    out
+}
+
+pub fn default_config_path() -> Option<str> needs { std.sys.Env } {
+    if std.os.target_os() == 2u8 {
+        if std.sys.Env.var("LOCALAPPDATA") is .Some(dir) {
+            if dir != "" { return .Some("$dir\\vein\\config\\settings.toml") }
+        }
+        return .None
+    }
+    if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(dir) {
+        if dir != "" { return .Some(std.path.join(dir, "vein/settings.toml")) }
+    }
+    if std.sys.Env.var("HOME") is .Some(home) {
+        if home != "" { return .Some(std.path.join(home, ".config/vein/settings.toml")) }
+    }
+    .None
+}
+
+priv fn load_path(path: str) -> WarpedConfig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.NotFound } {
+    if std.sys.Fs.exists(path)? { return parse_toml(std.sys.Fs.read_text(path)?) }
+    let cfg = WarpedConfig {}
+    let dir = std.path.parent_in(std.path.host_flavor(),path)?
+    if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
+    std.sys.write_text(path, to_toml(cfg))?
+    cfg
+}
+
+pub fn save_at(path: str, cfg: WarpedConfig) -> bool needs { std.sys.Fs } {
+    try {
+        let dir = std.path.parent_in(std.path.host_flavor(), path)?
+        if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
+        std.sys.write_text(path, to_toml(cfg))?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+        std.NotFound { .. } => false,
+    }
+}
+
+pub fn validate_cwd(dir: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.stat(dir)?
+        if st.kind == .Dir { return .None }
+        if st.kind == .Symlink {
+            let _ = std.sys.Fs.list(dir)?
+            return .None
+        }
+        .Some("--cwd path is not a directory: '$dir'")
+    } catch {
+        std.sys.IoError { .. } => .Some("--cwd directory does not exist: '$dir'")
+    }
+}
+
+priv fn has_win_exec_ext(path: str) -> bool {
+    let low = path.trim().lower()
+    low.ends_with(".exe") || low.ends_with(".cmd") || low.ends_with(".bat") || low.ends_with(".com")
+}
+
+priv fn is_exec_file(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.stat(path)?
+        let is_file = if st.kind == .File { true }
+            else if st.kind == .Symlink {
+                let is_dir = try { let _ = std.sys.Fs.list(path)?; true } catch { std.sys.IoError { .. } => false }
+                !is_dir
+            } else { false }
+        if !is_file { return false }
+        if std.os.target_os() == 2u8 {
+            return has_win_exec_ext(path)
+        }
+        st.mode == 0u16 || (st.mode & 0x49u16) != 0u16
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+pub fn validate_shell(shell: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let trimmed = shell.trim()
+    if trimmed.is_empty() { return .Some("--shell executable cannot be empty") }
+    let win = std.os.target_os() == 2u8
+    if trimmed.contains("/") || trimmed.contains("\\") {
+        if is_exec_file(trimmed) { return .None }
+        let exists = try { std.sys.Fs.exists(trimmed)? } catch { std.sys.IoError { .. } => false }
+        if exists { return .Some("--shell path is not a runnable executable: '$trimmed'") }
+        return .Some("--shell executable not found: '$trimmed'")
+    }
+    if win && trimmed.contains(".") && !has_win_exec_ext(trimmed) {
+        return .Some("--shell is not a runnable executable: '$trimmed'")
+    }
+    let sep = if win { ";" } else { ":" }
+    let path_var = std.sys.Env.var("PATH").unwrap_or("")
+    let exts = Vec.new<str>()
+    exts.push("")
+    if win {
+        let low = trimmed.lower()
+        let has_ext = low.ends_with(".exe") || low.ends_with(".cmd") || low.ends_with(".bat") || low.ends_with(".com")
+        if !has_ext {
+            let pathext = std.sys.Env.var("PATHEXT").unwrap_or(".EXE;.CMD;.BAT;.COM")
+            for ext in pathext.split(";") {
+                let e = ext.trim()
+                if !e.is_empty() { exts.push(e) }
+            }
+        }
+    }
+    for raw_dir in path_var.split(sep) {
+        let dir = raw_dir.trim()
+        if dir.is_empty() { continue }
+        for ext in exts {
+            let cand = if win {
+                if dir.ends_with("\\") || dir.ends_with("/") { "$dir$trimmed$ext" } else { "$dir\\$trimmed$ext" }
+            } else {
+                if dir.ends_with("/") { "$dir$trimmed$ext" } else { "$dir/$trimmed$ext" }
+            }
+            if is_exec_file(cand) { return .None }
+        }
+    }
+    .Some("--shell executable not found on PATH: '$trimmed'")
+}
+
+pub fn load_or_create_at(path: str) -> WarpedConfig needs { std.sys.Fs } {
+    try { load_path(path)? } catch {
+        std.sys.IoError { .. } => WarpedConfig {},
+        std.Malformed { .. } => WarpedConfig {},
+        std.NotFound { .. } => WarpedConfig {},
+    }
+}
+
+pub fn load_or_create() -> WarpedConfig needs { std.sys.Env, std.sys.Fs } {
+    if default_config_path() is .Some(path) { return load_or_create_at(path) }
+    WarpedConfig {}
+}
+
+@derive(Eq, Show)
+pub struct CliArgs {
+    theme: Option<ThemeKind> = .None,
+    cwd: Option<str> = .None,
+    shell: Option<str> = .None,
+    startup_bench: bool = false,
+    position: Option<(f32, f32)> = .None,
+    warnings: Vec<str> = [],
+}
+
+priv fn parse_position(value: str) -> Option<(f32, f32)> {
+    let parts = value.split(",")
+    if parts.len() != 2 { return .None }
+    try {
+        let x = std.num.parse_f64(parts[0])?.to_f32()
+        let y = std.num.parse_f64(parts[1])?.to_f32()
+        if std.f32.is_finite(x) && std.f32.is_finite(y) { .Some((x, y)) } else { .None }
+    } catch { std.Malformed { .. } => .None }
+}
+
+priv fn apply_cli_flag(mut cli: CliArgs, flag: str, value: str) -> bool {
+    if flag == "--theme" {
+        if value == "dark" { cli.theme = .Some(.Dark) }
+        else if value == "light" { cli.theme = .Some(.Light) }
+        else { cli.warnings.push("Invalid --theme value '$value' (expected 'dark' or 'light')") }
+        return true
+    }
+    if flag == "--cwd" {
+        if value.is_empty() {
+            cli.warnings.push("Missing value for CLI flag '--cwd'")
+        } else {
+            cli.cwd = .Some(value.clone())
+        }
+        return true
+    }
+    if flag == "--shell" {
+        if value.is_empty() {
+            cli.warnings.push("Missing value for CLI flag '--shell'")
+        } else {
+            cli.shell = .Some(value.clone())
+        }
+        return true
+    }
+    if flag == "--position" {
+        let parsed = parse_position(value)
+        if parsed is .None {
+            cli.warnings.push("Invalid --position value '$value' (expected 'x,y')")
+        }
+        cli.position = parsed
+        return true
+    }
+    false
+}
+
+priv fn first_equals(s: str) -> Option<u64> {
+    for i in 0..s.len() {
+        if s.byte(i) == '=' { return .Some(i) }
+    }
+    .None
+}
+
+pub fn parse_cli_args(args: [str]) -> CliArgs {
+    let cli = CliArgs {}
+    let i = 0u64
+    while i < args.len() {
+        let arg = args[i]
+        i = i + 1
+        if arg == "--startup-bench" { cli.startup_bench = true; continue }
+        if arg == "--verify-script" || arg == "--bench-exit" { continue }
+        if arg.starts_with("--") {
+            if first_equals(arg) is .Some(eq) {
+                let flag = arg[0..eq].clone()
+                let value = arg[eq + 1..arg.len()].clone()
+                if !apply_cli_flag(mut cli, flag, value) {
+                    cli.warnings.push("Unknown CLI flag '$flag'")
+                }
+                continue
+            }
+            if arg == "--cwd" || arg == "--shell" || arg == "--position" || arg == "--theme" {
+                if i < args.len() && !args[i].starts_with("--") {
+                    let _ = apply_cli_flag(mut cli, arg, args[i])
+                    i = i + 1
+                } else {
+                    cli.warnings.push("Missing value for CLI flag '$arg'")
+                }
+                continue
+            }
+            cli.warnings.push("Unknown CLI flag '$arg'")
+        }
+    }
+    cli
+}

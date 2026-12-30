@@ -1,0 +1,135 @@
+namespace warped.keybinds
+
+test "ctrl shortcuts" {
+    let mods = vt.KeyMods { ctrl: true }
+    let ctx = KeybindContext {}
+    assert resolve_host_key(9, mods, ctx) == .Some(.NextTab)
+    assert resolve_host_key(63277, mods, ctx) == .Some(.NextTab)
+    assert resolve_host_key(63276, mods, ctx) == .Some(.PrevTab)
+    assert resolve_host_key('9', mods, ctx) == .Some(.SelectLastTab)
+    assert resolve_host_key('=', mods, ctx) == .Some(.ZoomIn)
+    assert resolve_host_key('+', mods, ctx) == .Some(.ZoomIn)
+    assert resolve_host_key('-', mods, ctx) == .Some(.ZoomOut)
+    assert resolve_host_key('0', mods, ctx) == .Some(.ZoomReset)
+    assert resolve_host_key(63232, mods, ctx) == .Some(.SelectBlockAbove)
+    assert resolve_host_key(63233, mods, ctx) == .Some(.SelectBlockBelow)
+}
+
+test "cs shortcuts" {
+    let mods = vt.KeyMods { ctrl: true, shift: true }
+    let ctx = KeybindContext {}
+    assert resolve_host_key('t', mods, ctx) == .Some(.NewTab)
+    assert resolve_host_key('T', mods, ctx) == .Some(.NewTab)
+    assert resolve_host_key('w', mods, ctx) == .Some(.CloseActivePane)
+    assert resolve_host_key('W', mods, ctx) == .Some(.CloseActivePane)
+    assert resolve_host_key('d', mods, ctx) == .Some(.SplitRight)
+    assert resolve_host_key('D', mods, ctx) == .Some(.SplitRight)
+    assert resolve_host_key('e', mods, ctx) == .Some(.SplitDown)
+    assert resolve_host_key('E', mods, ctx) == .Some(.SplitDown)
+    assert resolve_host_key(9, mods, ctx) == .Some(.PrevTab)
+    assert resolve_host_key(63276, mods, ctx) == .Some(.MoveTabLeft)
+    assert resolve_host_key(63234, mods, ctx) == .Some(.MoveTabLeft)
+    assert resolve_host_key(63277, mods, ctx) == .Some(.MoveTabRight)
+    assert resolve_host_key(63235, mods, ctx) == .Some(.MoveTabRight)
+    assert resolve_host_key('[', mods, ctx) == .Some(.PrevPane)
+    assert resolve_host_key('{', mods, ctx) == .Some(.PrevPane)
+    assert resolve_host_key(']', mods, ctx) == .Some(.NextPane)
+    assert resolve_host_key('}', mods, ctx) == .Some(.NextPane)
+    assert resolve_host_key(13, mods, ctx) == .Some(.ToggleMaximizePane)
+    assert resolve_host_key('f', mods, ctx) == .Some(.OpenFind)
+    assert resolve_host_key('F', mods, ctx) == .Some(.OpenFind)
+    assert resolve_host_key('c', mods, ctx) == .Some(.Copy)
+    assert resolve_host_key('C', mods, ctx) == .Some(.Copy)
+    assert resolve_host_key('v', mods, ctx) == .Some(.Paste)
+    assert resolve_host_key('V', mods, ctx) == .Some(.Paste)
+    assert resolve_host_key('k', mods, ctx) == .Some(.ClearBlocks)
+    assert resolve_host_key('K', mods, ctx) == .Some(.ClearBlocks)
+    assert resolve_host_key('=', mods, ctx) == .Some(.ZoomIn)
+    assert resolve_host_key('+', mods, ctx) == .Some(.ZoomIn)
+    assert resolve_host_key('_', mods, ctx) == .Some(.ZoomOut)
+    assert resolve_host_key('-', mods, ctx) == .Some(.ZoomOut)
+    assert resolve_host_key(63232, mods, ctx) == .Some(.ScrollBlockTop)
+    assert resolve_host_key(63233, mods, ctx) == .Some(.ScrollBlockBottom)
+}
+
+test "ca shortcuts" {
+    let mods = vt.KeyMods { ctrl: true, alt: true }
+    let ctx = KeybindContext {}
+    assert resolve_host_key(63232, mods, ctx) == .Some(.FocusPaneUp)
+    assert resolve_host_key(63233, mods, ctx) == .Some(.FocusPaneDown)
+    assert resolve_host_key(63234, mods, ctx) == .Some(.FocusPaneLeft)
+    assert resolve_host_key(63235, mods, ctx) == .Some(.FocusPaneRight)
+    assert resolve_host_key('i', mods, ctx) == .Some(.ToggleSyncInputs)
+    assert resolve_host_key('I', mods, ctx) == .Some(.ToggleSyncInputs)
+}
+
+test "csa shortcuts" {
+    let mods = vt.KeyMods { ctrl: true, shift: true, alt: true }
+    let ctx = KeybindContext {}
+    assert resolve_host_key('c', mods, ctx) == .Some(.CopyBlockOutput)
+    assert resolve_host_key('C', mods, ctx) == .Some(.CopyBlockOutput)
+}
+
+test "shift shortcuts" {
+    let mods = vt.KeyMods { shift: true }
+    let ctx = KeybindContext {}
+    assert resolve_host_key(63276, mods, ctx) == .Some(.ScrollPageUp)
+    assert resolve_host_key(63277, mods, ctx) == .Some(.ScrollPageDown)
+    assert resolve_host_key(63273, mods, ctx) == .Some(.ScrollToTop)
+    assert resolve_host_key(63275, mods, ctx) == .Some(.ScrollToBottom)
+}
+
+test "indexed tabs and shell control keys" {
+    let ctrl = vt.KeyMods { ctrl: true }
+    let ctx = KeybindContext {}
+    for i in 0u64..8u64 {
+        assert resolve_key(.Char(49u32 + i.to_u32()), ctrl, ctx) == .Some(.SelectTab(i))
+    }
+    for cp in [99u32, 108u32, 100u32, 114u32] {
+        assert resolve_key(.Char(cp), ctrl, ctx) == .None
+        assert resolve_host_key(cp.to_i32() - 96i32, ctrl, ctx) == .None
+        assert resolve_host_key(cp.to_i32() - 32i32, ctrl, ctx) == .None
+    }
+    assert resolve_host_key('t', ctrl, ctx) == .None
+    assert resolve_host_key(0, ctrl, ctx) == .None
+    assert resolve_host_key('t', vt.KeyMods { ctrl: true, shift: true, super_key: true }, ctx) == .None
+}
+
+test "contextual copy paste and escape" {
+    let ctrl = vt.KeyMods { ctrl: true }
+    let alt = KeybindContext { in_alt_screen: true }
+    assert resolve_host_key('C', ctrl, KeybindContext { has_selection: true }) == .Some(.Copy)
+    assert resolve_host_key(3, ctrl, KeybindContext { has_selected_block: true }) == .Some(.Copy)
+    assert resolve_host_key('v', ctrl, KeybindContext {}) == .Some(.Paste)
+    assert resolve_host_key('v', ctrl, alt) == .None
+    assert resolve_host_key('V', ctrl, alt) == .None
+    assert resolve_host_key('V', vt.KeyMods { ctrl: true, shift: true }, alt) == .Some(.Paste)
+    assert resolve_host_key(27, vt.KeyMods {}, alt) == .None
+    assert resolve_host_key(27, vt.KeyMods {}, KeybindContext { overlay_open: true }) == .Some(.CloseOverlay)
+}
+
+test "alt screen passes through block and scrollback navigation chords" {
+    let normal = KeybindContext { in_alt_screen: false }
+    let alt = KeybindContext { in_alt_screen: true }
+    let ctrl = vt.KeyMods { ctrl: true }
+    let cs = vt.KeyMods { ctrl: true, shift: true }
+    let shift = vt.KeyMods { shift: true }
+
+    assert resolve_host_key(63232, ctrl, normal) == .Some(.SelectBlockAbove)
+    assert resolve_host_key(63233, ctrl, normal) == .Some(.SelectBlockBelow)
+    assert resolve_host_key(63232, cs, normal) == .Some(.ScrollBlockTop)
+    assert resolve_host_key(63233, cs, normal) == .Some(.ScrollBlockBottom)
+    assert resolve_host_key(63276, shift, normal) == .Some(.ScrollPageUp)
+    assert resolve_host_key(63277, shift, normal) == .Some(.ScrollPageDown)
+    assert resolve_host_key(63273, shift, normal) == .Some(.ScrollToTop)
+    assert resolve_host_key(63275, shift, normal) == .Some(.ScrollToBottom)
+
+    assert resolve_host_key(63232, ctrl, alt) == .None
+    assert resolve_host_key(63233, ctrl, alt) == .None
+    assert resolve_host_key(63232, cs, alt) == .None
+    assert resolve_host_key(63233, cs, alt) == .None
+    assert resolve_host_key(63276, shift, alt) == .None
+    assert resolve_host_key(63277, shift, alt) == .None
+    assert resolve_host_key(63273, shift, alt) == .None
+    assert resolve_host_key(63275, shift, alt) == .None
+}

@@ -1,0 +1,23 @@
+name: Feature Request
+description: Propose a concrete terminal emulator enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Note: Vein focuses strictly on **concrete terminal emulator features** (VT/PTY emulation, panes/tabs, selection, find, keybindings, themes, configuration). Non-terminal surfaces such as AI agents, cloud sync, accounts, or file-tree sidebars are out of scope.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What terminal workflow is missing or awkward today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Behavior
+      description: Describe the expected behavior, keybinding, CLI flag, or setting.
+    validations:
+      required: true

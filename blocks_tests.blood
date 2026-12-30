@@ -1,0 +1,136 @@
+namespace warped.blocks
+
+test "OSC 133 prompt input execution and exit" {
+    let t = BlockTracker.new()
+    on_prompt_start(mut t, 0)
+    assert t.marked_osc133 && t.at_prompt
+    assert t.blocks[0].command_row == .Some(0)
+    on_input_start(mut t, 1)
+    on_enter_fallback(mut t, 1)
+    on_command_exec(mut t, 2)
+    assert !t.at_prompt
+    on_command_finished(mut t, 4, .Some(7))
+    on_prompt_start(mut t, 6)
+    assert t.blocks.len() == 2
+    let b = t.blocks[0]
+    assert b.command_row == .Some(1) && b.output_start_row == .Some(2)
+    assert b.end_row == .Some(4) && b.exit_code == .Some(7) && !b.bookmarked
+    on_prompt_start(mut t, 8)
+    assert t.blocks[1].end_row == .Some(7)
+    on_command_finished(mut t, 8, .None)
+    assert t.blocks[2].exit_code is .None
+    clear(mut t)
+    assert t.blocks.is_empty() && t.marked_osc133
+    on_input_start(mut t, 0)
+    assert t.blocks[0].id > b.id
+}
+
+test "fallback selection clamps and returns to prompt" {
+    let t = BlockTracker.new()
+    assert select_above(mut t) is .None
+    assert select_below(mut t) is .None
+    on_enter_fallback(mut t, 2)
+    on_enter_fallback(mut t, 6)
+    assert !t.marked_osc133 && t.blocks[0].end_row == .Some(5)
+    assert t.blocks[0].output_start_row == .Some(3)
+    assert select_above(mut t) == .Some(t.blocks[1])
+    assert select_above(mut t) == .Some(t.blocks[0])
+    assert select_above(mut t) == .Some(t.blocks[0])
+    assert select_below(mut t) == .Some(t.blocks[1])
+    assert select_below(mut t) is .None
+    assert selected_block(t) is .None
+    assert select_above(mut t) is .Some(_)
+    clear_selection(mut t)
+    assert selected_block(t) is .None
+}
+
+test "offsets clamp at both viewport edges and open end" {
+    let t = BlockTracker.new()
+    assert scroll_target_for_selected_top(t, 20, 5) is .None
+    assert scroll_target_for_selected_bottom(t, 20, 5) is .None
+    on_enter_fallback(mut t, 0)
+    on_enter_fallback(mut t, 2)
+    on_enter_fallback(mut t, 16)
+    assert select_above(mut t) is .Some(_)
+    assert scroll_target_for_selected_top(t, 20, 5) == .Some(0)
+    assert scroll_target_for_selected_bottom(t, 20, 5) == .Some(0)
+    assert select_above(mut t) is .Some(_)
+    assert scroll_target_for_selected_top(t, 20, 5) == .Some(13)
+    assert scroll_target_for_selected_bottom(t, 20, 5) == .Some(4)
+    assert select_above(mut t) is .Some(_)
+    assert scroll_target_for_selected_bottom(t, 20, 5) == .Some(15)
+    assert scroll_target_for_selected_bottom(t, 3, 5) == .Some(0)
+    assert boundaries_in_range(t, 2, 14).len() == 1
+    assert boundaries_in_range(t, 2, 14)[0] == 2
+    assert boundaries_in_range(t, 0, 0).is_empty()
+}
+
+test "eviction preserves surviving identity and clips rows" {
+    let t = BlockTracker.new()
+    on_enter_fallback(mut t, 0)
+    on_enter_fallback(mut t, 4)
+    on_enter_fallback(mut t, 9)
+    assert select_above(mut t) is .Some(_)
+    assert select_above(mut t) is .Some(_)
+    let id = t.blocks[1].id
+    on_scrollback_evicted(mut t, 6)
+    assert t.selected == .Some(0) && t.blocks[0].id == id
+    assert t.blocks[0].prompt_row == 0 && t.blocks[0].command_row == .Some(0)
+    assert t.blocks[0].output_start_row == .Some(0) && t.blocks[0].end_row == .Some(2)
+    assert t.blocks[1].prompt_row == 3 && t.blocks[1].end_row is .None
+    on_scrollback_evicted(mut t, 3)
+    assert t.selected is .None && t.blocks.len() == 1
+}
+
+test "copy output and whole block with clipped line slices" {
+    let t = BlockTracker.new()
+    on_enter_fallback(mut t, 4)
+    on_enter_fallback(mut t, 8)
+    let lines = ["cmd", "one", "", "two", "next"]
+    assert extract_block_text(lines, 4, t.blocks[0], false) == "cmd\none\n\ntwo"
+    assert extract_block_text(lines, 4, t.blocks[0], true) == "one\n\ntwo"
+    assert extract_block_text(lines, 6, t.blocks[0], true) == "cmd\none"
+    assert extract_block_text(lines, 9, t.blocks[0], false) == ""
+    assert extract_block_text(lines, 4, t.blocks[1], false) == "next"
+    on_prompt_start(mut t, 8)
+    assert extract_block_text(lines, 4, t.blocks[2], true) == ""
+}
+
+test "terminal copy spans scrollback and viewport" {
+    let term = vt.Terminal.new(2, 8)
+    term.feed_str("cmd\r\none\r\ntwo")
+    let t = BlockTracker.new()
+    on_prompt_start(mut t, 0)
+    on_command_exec(mut t, 1)
+    on_command_finished(mut t, 2, .Some(0))
+    assert extract_terminal_text(term, t.blocks[0], false) == "cmd\none\ntwo"
+    assert extract_terminal_text(term, t.blocks[0], true) == "one\ntwo"
+    term.scroll(.Top)
+    assert extract_terminal_text(term, t.blocks[0], true) == "one\ntwo"
+    assert term.viewport_offset() == 1
+}
+
+test "selection skips active empty OSC 133 prompt block" {
+    let t = BlockTracker.new()
+    on_prompt_start(mut t, 0)
+    on_command_exec(mut t, 1)
+    on_command_finished(mut t, 2, .Some(0))
+    on_prompt_start(mut t, 3)
+    assert t.blocks.len() == 2 && t.at_prompt
+    assert select_above(mut t) == .Some(t.blocks[0])
+    assert select_below(mut t) is .None
+    assert selected_block(t) is .None
+}
+
+test "screen clear and upward prompt reset drop stale blocks" {
+    let t = BlockTracker.new()
+    on_prompt_start(mut t, 0)
+    on_command_finished(mut t, 2, .Some(0))
+    on_prompt_start(mut t, 18)
+    assert t.blocks.len() == 2
+    on_screen_clear(mut t, 10)
+    assert t.blocks.len() == 1 && t.blocks[0].prompt_row == 0
+    on_prompt_start(mut t, 15)
+    on_prompt_start(mut t, 0)
+    assert t.blocks.len() == 1 && t.blocks[0].prompt_row == 0 && t.at_prompt
+}

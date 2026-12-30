@@ -1,0 +1,267 @@
+namespace warped.app
+
+priv fn desired_cursor(a: AppState) -> ui.PointerCursor {
+    let div: Option<warped.layout.SplitDivider> = if a.dragging_split is .Some(d) { .Some(d) } else { a.hovered_divider }
+    if div is .Some(d) {
+        return if d.dir == .Horizontal { .ResizeEW } else { .ResizeNS }
+    }
+    if a.y < 34.0 { return .Default }
+    let i = index(a, active(a))
+    if i < a.sessions.len() && (a.sessions[i].pane.hover is .Some(_) || a.sessions[i].custom_hover is .Some(_)) { return .Pointer }
+    .Text
+}
+
+pub fn persist_config(mut a: AppState) -> bool needs { std.sys.Fs } {
+    if !a.config_dirty { return false }
+    a.config_dirty = false
+    a.resize_dirty = false
+    if a.config_path is .Some(path) {
+        let saved = a.persisted_config.clone()
+        saved.appearance.font_size = a.font_size
+        let w = if a.width < 320.0 { 320.0 } else if a.width > 7680.0 { 7680.0 } else { a.width }
+        let h = if a.height < 240.0 { 240.0 } else if a.height > 4320.0 { 4320.0 } else { a.height }
+        saved.window.width = w
+        saved.window.height = h
+        if warped.config.save_at(path, saved) {
+            a.persisted_config = saved
+            return true
+        }
+    }
+    false
+}
+
+priv fn desktop(mut a: AppState, mut win: ui.Window, save_cfg: bool) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Stdio, std.sys.Fs } {
+    if a.paste_requested {
+        a.paste_requested = false
+        if win.clipboard_read() is .Some(text) { paste(mut a, text) }
+    }
+    for i in 0..a.sessions.len() {
+        if a.sessions[i].clipboard is .Some(text) { let _ = win.clipboard_write(text) }
+        a.sessions[i].clipboard = .None
+    }
+    if a.config_dirty {
+        if save_cfg {
+            let now = ui.WindowHost.now_ns()
+            if !a.resize_dirty || now < a.resize_dirty_ns || (now - a.resize_dirty_ns) >= 250000000u64 {
+                let _ = persist_config(mut a)
+            }
+        } else {
+            a.config_dirty = false
+            a.resize_dirty = false
+        }
+    }
+    let next_title = window_title(a)
+    if next_title != a.window_title_cache {
+        let _ = win.set_title(next_title)
+        a.window_title_cache = next_title
+    }
+    let next_cursor = desired_cursor(a)
+    if next_cursor != a.current_cursor {
+        let _ = win.set_cursor(next_cursor)
+        a.current_cursor = next_cursor
+    }
+    open_links(mut a)
+}
+
+priv fn open_links(mut a: AppState) needs { ui.desktop.Host, std.sys.Stdio } {
+    for i in 0..a.sessions.len() {
+        if a.sessions[i].link is .Some(url) {
+            try {
+                if (url.contains("://") && !url.starts_with("file://")) || url.starts_with("mailto:") {
+                    ui.desktop.open_url(url)?
+                } else { ui.desktop.reveal_file(warped.selection.resolve_local_path(url, a.sessions[i].cwd))? }
+            } catch { ui.desktop.Error.Unsupported => std.sys.Stdio.eprintln("Unable to open terminal link"), ui.desktop.Error.InvalidUrl { .. } => std.sys.Stdio.eprintln("Unable to open terminal link"),
+                ui.desktop.Error.InvalidInput { .. } => std.sys.Stdio.eprintln("Unable to open terminal link"), ui.desktop.Error.Failed { .. } => std.sys.Stdio.eprintln("Unable to open terminal link") }
+        }
+        a.sessions[i].link = .None
+    }
+}
+
+priv fn update(mut a: AppState,now: u64) needs { pty.PtySys, std.os.Libc } {
+    for i in 0..a.sessions.len() {
+        warped.session.poll(mut a.sessions[i],now)
+        if a.sessions[i].exited && a.sessions[i].pty_handle is .Some(_) {
+            warped.session.shutdown(mut a.sessions[i])
+            a.sessions[i].title = "Shell exited"
+            a.dirty = true
+        }
+        if a.sessions[i].pane.dirty { a.dirty = true }
+    }
+    if !a.dirty { return }
+    let visible = rects(a)
+    for r in visible {
+        let i = index(a,r.pane_id)
+        a.sessions[i].pane.mono_face = a.mono_face
+        a.sessions[i].pane.italic_face = a.italic_face
+        a.sessions[i].pane.bold_face = a.bold_face
+        a.sessions[i].pane.bold_italic_face = a.bold_italic_face
+        a.sessions[i].pane.focused = active(a) == r.pane_id
+        let ratios_changed = a.sessions[i].cell_w_ratio != a.cell_w_ratio
+            || a.sessions[i].ascent_ratio != a.ascent_ratio
+            || a.sessions[i].descent_ratio != a.descent_ratio
+        a.sessions[i].cell_w_ratio = a.cell_w_ratio
+        a.sessions[i].ascent_ratio = a.ascent_ratio
+        a.sessions[i].descent_ratio = a.descent_ratio
+        let pad = if a.sessions[i].pane.term.is_alt_screen() { a.config.appearance.alt_screen_padding } else { a.config.appearance.window_padding }
+        let changed = ratios_changed || a.sessions[i].pane.font_size_pt != a.font_size || a.sessions[i].pane.metrics.pad_x != pad
+        if changed { warped.session.metrics(mut a.sessions[i],a.config.appearance,a.font_size) }
+        let pw = r.w - if r.x+r.w < a.width { 1.0 } else { 0.0 }
+        let ph = r.h - if r.y+r.h < a.height { 1.0 } else { 0.0 }
+        let offset = strip(a.sessions[i],pw,ph)
+        let height = if ph > offset { ph-offset } else { 1.0 }
+        if changed || a.sessions[i].width != pw || a.sessions[i].height != height {
+            a.sessions[i].custom_hover = .None
+            warped.session.resize(mut a.sessions[i],pw,height,now)
+        }
+    }
+}
+
+priv fn read_ime(win: ui.Window,ev: ui.engine.HostEvent) -> str needs { ui.WindowHost } {
+    if ev.kind != ui.engine.EV_COMMIT && ev.kind != ui.engine.EV_PREEDIT { return "" }
+    let bytes = std.buf.filled<u8>(65536,0u8)
+    let out = std.buf.slice_mut<u8>(mut bytes,0,65536)
+    let n = if ev.kind == ui.engine.EV_COMMIT { win.ime_commit(mut out) } else { win.ime_preedit(mut out) }
+    if n > 65536 { return "" }
+    std.text.from_utf8_slice(out[0..n]) ?? ""
+}
+
+@derive(Copy)
+pub struct RunOptions {
+    bench_exit: bool = false,
+    verify: bool = false,
+}
+
+priv fn font_family(name: str) -> str {
+    if name == "JetBrainsMono Nerd Font Propo" { return "JetBrainsMono NFP" }
+    if name == "JetBrainsMono Nerd Font Mono" { return "JetBrainsMono NFM" }
+    if name == "JetBrainsMono Nerd Font" { return "JetBrainsMono NF" }
+    name.clone()
+}
+
+pub fn run(cfg: warped.config.WarpedConfig,cli: warped.config.CliArgs,config_path: Option<str>,start: u64,options: RunOptions) -> u8
+    needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let win = ui.Window.open(cfg.window.width,cfg.window.height,"Vein",if cli.theme.unwrap_or(cfg.appearance.theme) == .Dark { .Dark } else { .Light },.Standard {})
+    if !win.is_open() { std.sys.Stdio.eprintln("Unable to open Vein"); return 1u8 }
+    let a = new(cfg,cli,true,start)
+    a.config_path = config_path.clone()
+    // DirectWrite reserves built-in slots, so bind the terminal to user faces.
+    for family in [font_family(cfg.appearance.font_name),"JetBrainsMono NFM","JetBrainsMono NF",
+                   "FiraCode Nerd Font Mono","Cascadia Mono","Consolas"] {
+        if win.font(ui.FACE_USER,family,0u8) {
+            a.mono_face = ui.FACE_USER
+            a.bold_face = if win.font(ui.FACE_USER+1u8,family,3u8) { ui.FACE_USER+1u8 } else { a.mono_face }
+            let compact = family.replace(" ","")
+            a.italic_face = if win.font(ui.FACE_USER+2u8,"$compact-Italic",0u8) { ui.FACE_USER+2u8 }
+                else if win.font(ui.FACE_USER+2u8,"$family-Italic",0u8) { ui.FACE_USER+2u8 }
+                else { a.mono_face }
+            a.bold_italic_face = if win.font(ui.FACE_USER+3u8,"$compact-BoldItalic",0u8) { ui.FACE_USER+3u8 }
+                else if win.font(ui.FACE_USER+3u8,"$family-BoldItalic",0u8) { ui.FACE_USER+3u8 }
+                else { a.bold_face }
+            let probe = win.measure_text("MMMMMMMMMM",a.font_size,a.mono_face,"")
+            if probe > 0.0 && a.font_size > 0.0 {
+                let ratio = probe / (10.0 * a.font_size)
+                if ratio >= 0.40 && ratio <= 0.85 { a.cell_w_ratio = ratio }
+            }
+            if win.font_metrics(a.font_size,a.mono_face) is .Some(fm) && a.font_size > 0.0 {
+                a.ascent_ratio = fm.ascent / a.font_size
+                a.descent_ratio = fm.descent / a.font_size
+            }
+            break
+        }
+    }
+    if cli.position is .Some(pos) { let _ = win.set_panel_origin(pos.0,pos.1) }
+    let scene = ui.Scene.new<u8>(a.width,a.height)
+    let events = std.buf.filled<ui.engine.HostEvent>(256,ui.engine.HostEvent {kind:0,mods:0,a:0,b:0,t_ns:0})
+    let done = false
+    let exit_code = 0u8
+    let first = true
+    let stage = 0u64
+    let sent = false
+    while !done && win.is_open() && !a.layout.tabs.is_empty() {
+        let n = win.poll(if first { 0 } else { 12 },mut std.buf.slice_mut<ui.engine.HostEvent>(mut events,0,256))
+        for i in 0..n {
+            let ev = events.get(i)
+            if ev.kind == ui.engine.EV_QUIT { done = true; break }
+            host(mut a,ev,read_ime(win,ev))
+            if ev.kind == ui.engine.EV_RESIZE {
+                scene.close()
+                scene = ui.Scene.new<u8>(a.width,a.height)
+            }
+            desktop(mut a,mut win,!options.verify && !options.bench_exit)
+        }
+        if done || a.layout.tabs.is_empty() { break }
+        let now = ui.WindowHost.now_ns()
+        update(mut a,now)
+        desktop(mut a,mut win,!options.verify && !options.bench_exit)
+        if a.dirty {
+            scene.invalidate()
+            let kind = scene.step_host_with(0u8,mut win) { _, mut v => draw(a,mut v) }
+            let _ = win.present(mut scene,kind,false)
+            for j in 0..a.sessions.len() { a.sessions[j].pane.dirty = false; a.sessions[j].pane.mark_presented() }
+            a.dirty = false
+            if first {
+                win.set_visible(true)
+                first = false
+                if a.startup_bench && !a.bench_printed {
+                    let ms = (ui.WindowHost.now_ns()-a.startup_ns)/1000000
+                    std.sys.Stdio.write_out("WARPED_FIRST_FRAME_MS=$ms\n") ?? ()
+                    a.bench_printed = true
+                }
+                if options.bench_exit {
+                    if a.sessions[0].exited {
+                        std.sys.Stdio.eprintln("Error: shell failed to start")
+                        exit_code = 1u8
+                    }
+                    done = true
+                }
+                if options.verify {
+                    if !verify_all() { std.sys.Stdio.eprintln("Workspace verification failed"); exit_code = 1u8; done = true; continue }
+                }
+            }
+        }
+        if options.verify {
+            if a.sessions[0].exited {
+                std.sys.Stdio.eprintln("Verification failed: shell exited or could not start")
+                exit_code = 1u8
+                done = true
+                continue
+            }
+            let ps = a.sessions[0].is_powershell
+            if !sent && (!ps || a.sessions[0].blocks.at_prompt) {
+                host(mut a,ui.engine.HostEvent { kind: ui.engine.EV_COMMIT,mods:0,a:0,b:0,t_ns:now },"echo WARPED_VERIFY_OK")
+                key(mut a,13,0)
+                sent = true
+            }
+            if stage == 0 && output_ready(a.sessions[0]) && (!ps || (a.sessions[0].blocks.at_prompt && a.sessions[0].blocks.blocks.len() > 1)) {
+                let marked = a.sessions[0].blocks.marked_osc133
+                let cwd = a.sessions[0].cwd.clone()
+                std.sys.Stdio.write_out("POWERSHELL=$ps OSC133=$marked CWD=$cwd\n") ?? ()
+                if ps && copy_text(a.sessions[0],true).trim() != "WARPED_VERIFY_OK" {
+                    std.sys.Stdio.eprintln("PowerShell block output did not match")
+                    exit_code = 1u8
+                    done = true
+                    continue
+                }
+                dispatch(mut a,.SplitRight,now)
+                dispatch(mut a,.ToggleSyncInputs,now)
+                dispatch(mut a,.PrevPane,now)
+                dispatch(mut a,.OpenFind,now)
+                let i = index(a,active(a))
+                warped.find.set_query(mut a.sessions[i].find,"VERIFY")
+                find(mut a.sessions[i],0)
+                stage = now
+            } else if stage > 0 && now-stage > 1800000000 {
+                std.sys.Stdio.write_out("WARPED_VERIFY_OK\n") ?? ()
+                done = true
+            } else if now-start > 15000000000 { std.sys.Stdio.eprintln("Verification timed out"); exit_code = 1u8; done = true }
+        }
+    }
+    if a.config_dirty && !options.verify && !options.bench_exit {
+        let _ = persist_config(mut a)
+    }
+    close(move a)
+    scene.close()
+    win.close()
+    exit_code
+}
+

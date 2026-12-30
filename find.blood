@@ -1,0 +1,618 @@
+namespace warped.find
+
+@derive(Copy, Eq)
+pub struct FindMatch {
+    pub abs_row: u64,
+    pub start_col: u64,
+    pub end_col: u64,
+}
+
+pub struct FindSnapshot {
+    pub query: str,
+    pub cursor: u64,
+}
+
+pub struct FindState {
+    pub open: bool = false,
+    pub query_selected: bool = false,
+    pub sel_anchor: Option<u64> = .None,
+    pub query: str = "",
+    pub cursor: u64 = 0,
+    pub case_sensitive: bool = false,
+    pub use_regex: bool = false,
+    pub block_range: Option<(u64, u64)> = .None,
+    pub matches: Vec<FindMatch> = [],
+    pub active_index: u64 = 0,
+    pub regex_error: Option<str> = .None,
+    pub undo_stack: Vec<FindSnapshot> = [],
+}
+
+pub fn FindState.new() -> FindState { FindState {} }
+
+pub fn FindState.next(mut s: FindState) {
+    if !s.matches.is_empty() { s.active_index = (s.active_index + 1) % s.matches.len() }
+}
+
+pub fn FindState.prev(mut s: FindState) {
+    if !s.matches.is_empty() {
+        s.active_index = if s.active_index == 0 { s.matches.len() - 1 } else { s.active_index - 1 }
+    }
+}
+
+pub fn next(mut state: FindState) { state.next() }
+pub fn prev(mut state: FindState) { state.prev() }
+
+pub fn active_match(state: FindState) -> Option<FindMatch> {
+    if state.active_index >= state.matches.len() { return .None }
+    .Some(state.matches[state.active_index])
+}
+
+pub fn status_label(state: FindState) -> str {
+    if state.query.is_empty() { return "" }
+    if state.regex_error is .Some(_) { return "Invalid regex" }
+    if state.matches.is_empty() { return "0 / 0" }
+    "${state.active_index + 1} / ${state.matches.len()}"
+}
+
+pub fn status_label_for_width(state: FindState, width: f32) -> str {
+    if state.regex_error is .Some(_) && !state.query.is_empty() && width < 220.0 {
+        return "Err"
+    }
+    status_label(state)
+}
+
+pub fn grapheme_byte_offset(text: str, idx: u64) -> u64 {
+    let pos: u64 = 0
+    let count: u64 = 0
+    while pos < text.len() && count < idx {
+        let next = std.text.next_grapheme(text, pos)
+        if next <= pos { break }
+        pos = next
+        count += 1
+    }
+    pos
+}
+
+pub fn clamp_cursor(mut state: FindState) {
+    let max = std.text.grapheme_count(state.query)
+    if state.cursor > max { state.cursor = max }
+}
+
+pub fn cursor_byte(state: FindState) -> u64 {
+    grapheme_byte_offset(state.query, state.cursor)
+}
+
+pub fn find_view_window(query: str, cbyte: u64, text_w: f32, cell_adv: f32) -> (u64, u64) {
+    if query.is_empty() || text_w <= 0.0 || cell_adv <= 0.0 { return (0u64, 0u64) }
+    let clamped = if cbyte > query.len() { query.len() } else { cbyte }
+    let visible_cols = (text_w / cell_adv).to_u64()
+    let caret_col = ui.tokens.str_width_range_with(query, 0, clamped, .Unicode, 1)
+    if caret_col <= visible_cols { return (0u64, 0u64) }
+    let target_col = caret_col - visible_cols
+    let byte = 0u64
+    let col = 0u64
+    while byte < clamped && col < target_col {
+        let next = std.text.next_grapheme(query, byte)
+        if next <= byte { break }
+        col += ui.tokens.str_width_range_with(query, byte, next, .Unicode, 1)
+        byte = next
+    }
+    (byte, col)
+}
+
+pub fn selection_range(state: FindState) -> Option<(u64, u64)> {
+    let max = std.text.grapheme_count(state.query)
+    if max == 0 { return .None }
+    if state.sel_anchor is .Some(anchor) {
+        let a = if anchor > max { max } else { anchor }
+        let c = if state.cursor > max { max } else { state.cursor }
+        if a == c { return .None }
+        return .Some(if a < c { (a, c) } else { (c, a) })
+    }
+    if state.query_selected { return .Some((0, max)) }
+    .None
+}
+
+priv fn sync_selected(mut state: FindState) {
+    state.query_selected = selection_range(state) is .Some(_)
+}
+
+pub fn selected_text(state: FindState) -> str {
+    let .Some(range) = selection_range(state) else { return "" }
+    let lo = grapheme_byte_offset(state.query, range.0)
+    let hi = grapheme_byte_offset(state.query, range.1)
+    state.query[lo..hi].clone()
+}
+
+pub fn select_all(mut state: FindState) {
+    if state.query.is_empty() {
+        state.sel_anchor = .None
+        state.query_selected = false
+        state.cursor = 0
+        return
+    }
+    state.sel_anchor = .Some(0)
+    state.cursor = std.text.grapheme_count(state.query)
+    state.query_selected = true
+}
+
+pub fn clear_selection(mut state: FindState) {
+    state.sel_anchor = .None
+    state.query_selected = false
+}
+
+pub fn delete_selection(mut state: FindState) -> bool {
+    let .Some(range) = selection_range(state) else { return false }
+    let lo = grapheme_byte_offset(state.query, range.0)
+    let hi = grapheme_byte_offset(state.query, range.1)
+    let next = state.query[0..lo].clone()
+    next.push(state.query[hi..state.query.len()])
+    state.query = move next
+    state.cursor = range.0
+    clear_selection(mut state)
+    true
+}
+
+pub fn copy_text(state: FindState) -> str {
+    if selection_range(state) is .Some(_) { return selected_text(state) }
+    state.query.clone()
+}
+
+priv fn push_undo(mut state: FindState) {
+    if state.undo_stack.len() >= 32 {
+        let trimmed = Vec.new<FindSnapshot>()
+        for i in 1..state.undo_stack.len() {
+            trimmed.push(FindSnapshot { query: state.undo_stack[i].query.clone(), cursor: state.undo_stack[i].cursor })
+        }
+        state.undo_stack = move trimmed
+    }
+    state.undo_stack.push(FindSnapshot { query: state.query.clone(), cursor: state.cursor })
+}
+
+pub fn undo(mut state: FindState) -> bool {
+    if state.undo_stack.is_empty() { return false }
+    let snap = try { state.undo_stack.pop()? } catch { std.NotFound { .. } => return false }
+    state.query = move snap.query
+    state.cursor = snap.cursor
+    clamp_cursor(mut state)
+    clear_selection(mut state)
+    true
+}
+
+pub fn cut_text(mut state: FindState) -> str {
+    let text = copy_text(state)
+    if selection_range(state) is .Some(_) {
+        push_undo(mut state)
+        let _ = delete_selection(mut state)
+    } else {
+        clear_query(mut state)
+    }
+    text
+}
+
+pub fn set_cursor(mut state: FindState, idx: u64) {
+    let max = std.text.grapheme_count(state.query)
+    state.cursor = if idx > max { max } else { idx }
+    clear_selection(mut state)
+}
+
+pub fn set_query(mut state: FindState, text: str) {
+    state.query = text.clone()
+    clear_selection(mut state)
+    state.cursor = std.text.grapheme_count(state.query)
+}
+
+pub fn clear_query(mut state: FindState) {
+    if !state.query.is_empty() { push_undo(mut state) }
+    state.query = ""
+    clear_selection(mut state)
+    state.cursor = 0
+}
+
+pub fn move_left(mut state: FindState, extend: bool = false) {
+    clamp_cursor(mut state)
+    if extend {
+        if state.sel_anchor is .None {
+            state.sel_anchor = .Some(if state.query_selected { std.text.grapheme_count(state.query) } else { state.cursor })
+        }
+        if state.cursor > 0 { state.cursor -= 1 }
+        if state.sel_anchor == .Some(state.cursor) { state.sel_anchor = .None }
+        sync_selected(mut state)
+        return
+    }
+    if selection_range(state) is .Some(range) {
+        clear_selection(mut state)
+        state.cursor = range.0
+        return
+    }
+    clear_selection(mut state)
+    if state.cursor > 0 { state.cursor -= 1 }
+}
+
+pub fn move_right(mut state: FindState, extend: bool = false) {
+    let max = std.text.grapheme_count(state.query)
+    clamp_cursor(mut state)
+    if extend {
+        if state.sel_anchor is .None {
+            state.sel_anchor = .Some(if state.query_selected { 0 } else { state.cursor })
+            if state.query_selected { state.cursor = max }
+        }
+        if state.cursor < max { state.cursor += 1 }
+        if state.sel_anchor == .Some(state.cursor) { state.sel_anchor = .None }
+        sync_selected(mut state)
+        return
+    }
+    if selection_range(state) is .Some(range) {
+        clear_selection(mut state)
+        state.cursor = range.1
+        return
+    }
+    clear_selection(mut state)
+    if state.cursor < max { state.cursor += 1 }
+}
+
+priv fn grapheme_class(s: str, lo: u64, hi: u64) -> u8 {
+    if lo >= hi { return 0 }
+    let b = s.byte(lo)
+    if b == ' ' || b == '\t' || b == '\r' || b == '\n' { return 0 }
+    if b >= 128 || std.text.is_ascii_alnum(b) || b == '_' { return 1 }
+    2
+}
+
+priv fn grapheme_class_at(s: str, idx: u64) -> u8 {
+    let lo = grapheme_byte_offset(s, idx)
+    let hi = std.text.next_grapheme(s, lo)
+    grapheme_class(s, lo, hi)
+}
+
+priv fn word_left_boundary(s: str, cursor: u64) -> u64 {
+    let pos = cursor
+    while pos > 0 && grapheme_class_at(s, pos - 1) == 0 {
+        pos -= 1
+    }
+    if pos > 0 {
+        let cls = grapheme_class_at(s, pos - 1)
+        while pos > 0 && grapheme_class_at(s, pos - 1) == cls {
+            pos -= 1
+        }
+    }
+    pos
+}
+
+pub fn move_word_left(mut state: FindState, extend: bool = false) {
+    clamp_cursor(mut state)
+    if extend {
+        if state.sel_anchor is .None {
+            state.sel_anchor = .Some(if state.query_selected { std.text.grapheme_count(state.query) } else { state.cursor })
+        }
+    } else {
+        clear_selection(mut state)
+    }
+    let pos = word_left_boundary(state.query, state.cursor)
+    state.cursor = pos
+    if extend {
+        if state.sel_anchor == .Some(pos) { state.sel_anchor = .None }
+        sync_selected(mut state)
+    }
+}
+
+priv fn word_right_boundary(s: str, cursor: u64) -> u64 {
+    let max = std.text.grapheme_count(s)
+    let pos = cursor
+    while pos < max && grapheme_class_at(s, pos) == 0 {
+        pos += 1
+    }
+    if pos < max {
+        let cls = grapheme_class_at(s, pos)
+        while pos < max && grapheme_class_at(s, pos) == cls {
+            pos += 1
+        }
+    }
+    pos
+}
+
+pub fn move_word_right(mut state: FindState, extend: bool = false) {
+    let max = std.text.grapheme_count(state.query)
+    clamp_cursor(mut state)
+    if extend {
+        if state.sel_anchor is .None {
+            state.sel_anchor = .Some(if state.query_selected { 0 } else { state.cursor })
+            if state.query_selected { state.cursor = max }
+        }
+    } else {
+        clear_selection(mut state)
+    }
+    let pos = word_right_boundary(state.query, state.cursor)
+    state.cursor = pos
+    if extend {
+        if state.sel_anchor == .Some(pos) { state.sel_anchor = .None }
+        sync_selected(mut state)
+    }
+}
+
+pub fn move_home(mut state: FindState, extend: bool = false) {
+    clamp_cursor(mut state)
+    if extend {
+        if state.sel_anchor is .None {
+            state.sel_anchor = .Some(if state.query_selected { std.text.grapheme_count(state.query) } else { state.cursor })
+        }
+        state.cursor = 0
+        if state.sel_anchor == .Some(0) { state.sel_anchor = .None }
+        sync_selected(mut state)
+        return
+    }
+    clear_selection(mut state)
+    state.cursor = 0
+}
+
+pub fn move_end(mut state: FindState, extend: bool = false) {
+    let max = std.text.grapheme_count(state.query)
+    clamp_cursor(mut state)
+    if extend {
+        if state.sel_anchor is .None {
+            state.sel_anchor = .Some(if state.query_selected { 0 } else { state.cursor })
+        }
+        state.cursor = max
+        if state.sel_anchor == .Some(max) { state.sel_anchor = .None }
+        sync_selected(mut state)
+        return
+    }
+    clear_selection(mut state)
+    state.cursor = max
+}
+
+pub fn insert_at_cursor(mut state: FindState, text: str) {
+    let has_sel = selection_range(state) is .Some(_)
+    if text.is_empty() && !has_sel { return }
+    push_undo(mut state)
+    let _ = delete_selection(mut state)
+    clear_selection(mut state)
+    clamp_cursor(mut state)
+    let split = cursor_byte(state)
+    let next = state.query[0..split].clone()
+    next.push(text)
+    next.push(state.query[split..state.query.len()])
+    state.query = move next
+    state.cursor += std.text.grapheme_count(text)
+}
+
+pub fn backspace(mut state: FindState) {
+    if selection_range(state) is .Some(_) {
+        push_undo(mut state)
+        let _ = delete_selection(mut state)
+        return
+    }
+    clear_selection(mut state)
+    clamp_cursor(mut state)
+    if state.cursor == 0 || state.query.is_empty() { return }
+    push_undo(mut state)
+    let lo = grapheme_byte_offset(state.query, state.cursor - 1)
+    let hi = grapheme_byte_offset(state.query, state.cursor)
+    let next = state.query[0..lo].clone()
+    next.push(state.query[hi..state.query.len()])
+    state.query = move next
+    state.cursor -= 1
+}
+
+pub fn delete_word_left(mut state: FindState) {
+    if selection_range(state) is .Some(_) {
+        push_undo(mut state)
+        let _ = delete_selection(mut state)
+        return
+    }
+    clear_selection(mut state)
+    clamp_cursor(mut state)
+    if state.cursor == 0 || state.query.is_empty() { return }
+    push_undo(mut state)
+    let end_idx = state.cursor
+    let pos = word_left_boundary(state.query, end_idx)
+    let lo = grapheme_byte_offset(state.query, pos)
+    let hi = grapheme_byte_offset(state.query, end_idx)
+    let next = state.query[0..lo].clone()
+    next.push(state.query[hi..state.query.len()])
+    state.query = move next
+    state.cursor = pos
+}
+
+pub fn delete_word_right(mut state: FindState) {
+    if selection_range(state) is .Some(_) {
+        push_undo(mut state)
+        let _ = delete_selection(mut state)
+        return
+    }
+    clear_selection(mut state)
+    let max = std.text.grapheme_count(state.query)
+    if state.cursor > max { state.cursor = max }
+    if state.cursor >= max || state.query.is_empty() { return }
+    push_undo(mut state)
+    let start_idx = state.cursor
+    let pos = word_right_boundary(state.query, start_idx)
+    let lo = grapheme_byte_offset(state.query, start_idx)
+    let hi = grapheme_byte_offset(state.query, pos)
+    let next = state.query[0..lo].clone()
+    next.push(state.query[hi..state.query.len()])
+    state.query = move next
+}
+
+pub fn delete_forward(mut state: FindState) {
+    if selection_range(state) is .Some(_) {
+        push_undo(mut state)
+        let _ = delete_selection(mut state)
+        return
+    }
+    clear_selection(mut state)
+    let max = std.text.grapheme_count(state.query)
+    if state.cursor > max { state.cursor = max }
+    if state.cursor >= max || state.query.is_empty() { return }
+    push_undo(mut state)
+    let lo = grapheme_byte_offset(state.query, state.cursor)
+    let hi = grapheme_byte_offset(state.query, state.cursor + 1)
+    let next = state.query[0..lo].clone()
+    next.push(state.query[hi..state.query.len()])
+    state.query = move next
+}
+
+pub fn on_scrollback_evicted(mut state: FindState, evicted_rows: u64) {
+    if evicted_rows == 0 { return }
+    if state.block_range is .Some(bounds) {
+        if bounds.1 < evicted_rows {
+            state.block_range = .None
+        } else {
+            let start = if bounds.0 > evicted_rows { bounds.0 - evicted_rows } else { 0 }
+            let end = bounds.1 - evicted_rows
+            state.block_range = .Some((start, end))
+        }
+    }
+}
+
+pub fn scroll_offset_for_active(state: FindState, total_rows: u64, viewport_rows: u64) -> Option<u64> {
+    if active_match(state) is .Some(hit) {
+        if viewport_rows == 0 || hit.abs_row >= total_rows { return .None }
+        if viewport_rows >= total_rows { return .Some(0) }
+        let top = if hit.abs_row > viewport_rows / 2 { hit.abs_row - viewport_rows / 2 } else { 0 }
+        let max_offset = total_rows - viewport_rows
+        return .Some(if top < max_offset { max_offset - top } else { 0 })
+    }
+    .None
+}
+
+pub fn matches_on_row(state: FindState, abs_row: u64) -> Vec<(u64, u64, bool)> {
+    let out = Vec.new<(u64, u64, bool)>()
+    let lo: u64 = 0
+    let hi = state.matches.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if state.matches[mid].abs_row > abs_row { lo = mid + 1 } else { hi = mid }
+    }
+    while lo < state.matches.len() && state.matches[lo].abs_row == abs_row {
+        let hit = state.matches[lo]
+        out.push((hit.start_col, hit.end_col, lo == state.active_index))
+        lo += 1
+    }
+    out
+}
+
+priv enum Pattern {
+    Literal(str),
+    Folded(str),
+    Regex(regex.Matcher),
+}
+
+priv fn escape_regex_literal(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == '\\' || b == '.' || b == '+' || b == '*' || b == '?' || b == '^' || b == '$'
+            || b == '(' || b == ')' || b == '[' || b == ']' || b == '{' || b == '}' || b == '|' {
+            out.push_byte('\\')
+        }
+        out.push_byte(b)
+    }
+    out.to_str() ?? s.clone()
+}
+
+priv fn prepare(mut state: FindState) -> Option<Pattern> {
+    state.matches.clear()
+    state.active_index = 0
+    state.regex_error = .None
+    if state.query.is_empty() { return .None }
+    if !state.use_regex {
+        if state.case_sensitive { return .Some(Pattern.Literal(state.query.clone())) }
+        let escaped = escape_regex_literal(state.query)
+        let pattern = "(?i)$escaped"
+        try {
+            let matcher = regex.Matcher.compile(pattern, regex.CompileOptions {})?
+            return .Some(Pattern.Regex(move matcher))
+        } catch {
+            regex.Refused { .. } => {
+                return .Some(Pattern.Folded(std.text.ascii_lower_str(state.query)))
+            },
+        }
+    }
+    let pattern = if state.case_sensitive { state.query.clone() } else { "(?i)${state.query}" }
+    try {
+        let matcher = regex.Matcher.compile(pattern, regex.CompileOptions {})?
+        .Some(Pattern.Regex(move matcher))
+    } catch {
+        regex.Refused { why, .. } => {
+            state.regex_error = .Some(why)
+            .None
+        },
+    }
+}
+
+priv fn literal(mut hits: Vec<FindMatch>, row: u64, line: str, needle: str) {
+    let from: u64 = 0
+    while from < line.len() {
+        let start = line.find_from(needle, from) ?? line.len()
+        if start == line.len() { break }
+        from = start + needle.len()
+        hits.push(FindMatch { abs_row: row, start_col: start, end_col: from })
+    }
+}
+
+priv fn scan(mut hits: Vec<FindMatch>, row: u64, line: str, pattern: Pattern, method: ui.tokens.WidthMethod) {
+    let first = hits.len()
+    match pattern {
+        .Literal(q) => literal(mut hits, row, line, q),
+        .Folded(q) => literal(mut hits, row, std.text.ascii_lower_str(line), q),
+        .Regex(m) => {
+            let spans = regex.find_all(m, line)
+            for i in 0..spans.len() {
+                let span = spans[i]
+                if span.hi > span.lo && line.is_char_boundary(span.lo) && line.is_char_boundary(span.hi) {
+                    hits.push(FindMatch { abs_row: row, start_col: span.lo, end_col: span.hi })
+                }
+            }
+        },
+    }
+    let cursor = warped.selection.CellCursor {}
+    for i in first..hits.len() {
+        let hit = hits[i]
+        let span = warped.selection.columns(mut cursor, line, hit.start_col, hit.end_col, method)
+        hits[i] = FindMatch { abs_row: row, start_col: span.0, end_col: span.1 }
+    }
+    for i in 0..((hits.len() - first) / 2) {
+        let j = hits.len() - 1 - i
+        let tmp = hits[first + i]
+        hits[first + i] = hits[j]
+        hits[j] = tmp
+    }
+}
+
+priv fn included(state: FindState, row: u64) -> bool {
+    if state.block_range is .Some(bounds) { return bounds.0 <= row && row <= bounds.1 }
+    true
+}
+
+pub fn search_lines(mut state: FindState, lines: [str], base_abs_row: u64) {
+    if prepare(mut state) is .Some(pattern) {
+        for i in 0..lines.len() {
+            let idx = lines.len() - 1 - i
+            let row = base_abs_row + idx
+            if included(state, row) { scan(mut state.matches, row, lines[idx], pattern, .Unicode) }
+        }
+    }
+}
+
+pub fn search_terminal(mut state: FindState, term: vt.Terminal) {
+    if prepare(mut state) is .Some(pattern) {
+        if term.is_alt_screen() {
+            let rows = term.rows()
+            for i in 0..rows {
+                let row = rows - 1 - i
+                if !included(state, row) { continue }
+                scan(mut state.matches, row, term.row_text(row), pattern, term.width_method())
+            }
+            return
+        }
+        let history = term.scrollback_len()
+        let total = history + term.rows()
+        for i in 0..total {
+            let row = total - 1 - i
+            if !included(state, row) { continue }
+            let line = if row < history { term.scrollback_row_text(row) } else { term.row_text(row - history) }
+            scan(mut state.matches, row, line, pattern, term.width_method())
+        }
+    }
+}

@@ -1,0 +1,126 @@
+namespace warped.keybinds
+
+@derive(Copy, Eq, Show)
+pub enum WarpAction {
+    SelectTab(u64),
+    CloseOverlay,
+    NextTab,
+    PrevTab,
+    SelectLastTab,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    SelectBlockAbove,
+    SelectBlockBelow,
+    NewTab,
+    CloseActivePane,
+    SplitRight,
+    SplitDown,
+    MoveTabLeft,
+    MoveTabRight,
+    PrevPane,
+    NextPane,
+    ToggleMaximizePane,
+    OpenFind,
+    Copy,
+    Paste,
+    ClearBlocks,
+    ScrollBlockTop,
+    ScrollBlockBottom,
+    FocusPaneUp,
+    FocusPaneDown,
+    FocusPaneLeft,
+    FocusPaneRight,
+    ToggleSyncInputs,
+    CopyBlockOutput,
+    ScrollPageUp,
+    ScrollPageDown,
+    ScrollToTop,
+    ScrollToBottom,
+}
+
+@derive(Copy)
+pub struct KeybindContext {
+    has_selection: bool = false,
+    has_selected_block: bool = false,
+    overlay_open: bool = false,
+    in_alt_screen: bool = false,
+}
+
+pub fn resolve_host_key(code: i32, mods: vt.KeyMods, ctx: KeybindContext) -> Option<WarpAction> {
+    if ui.terminal.key_from_host(code, mods) is .Some(key) {
+        return resolve_key(key, mods, ctx)
+    }
+    .None
+}
+
+pub fn resolve_key(input: vt.Key, mods: vt.KeyMods, ctx: KeybindContext) -> Option<WarpAction> {
+    if mods.super_key { return .None }
+    let key = input
+    if input is .Char(cp) {
+        if cp >= 'A' && cp <= 'Z' { key = .Char(cp + 32u32) }
+    }
+    if key == .Escape && ctx.overlay_open && !mods.ctrl && !mods.shift && !mods.alt {
+        return .Some(.CloseOverlay)
+    }
+    if mods.ctrl && !mods.shift && !mods.alt {
+        if key is .Char(cp) {
+            if cp >= '1' && cp <= '8' { return .Some(.SelectTab((cp - '1').to_u64())) }
+            if cp == 'c' && (ctx.has_selection || ctx.has_selected_block) { return .Some(.Copy) }
+            if cp == 'v' && !ctx.in_alt_screen { return .Some(.Paste) }
+        }
+        if key == .Tab { return .Some(.NextTab) }
+        if key == .PageDown { return .Some(.NextTab) }
+        if key == .PageUp { return .Some(.PrevTab) }
+        if key == .Char('9') { return .Some(.SelectLastTab) }
+        if key == .Char('=') { return .Some(.ZoomIn) }
+        if key == .Char('+') { return .Some(.ZoomIn) }
+        if key == .Char('-') { return .Some(.ZoomOut) }
+        if key == .Char('0') { return .Some(.ZoomReset) }
+        if key == .Up && !ctx.in_alt_screen { return .Some(.SelectBlockAbove) }
+        if key == .Down && !ctx.in_alt_screen { return .Some(.SelectBlockBelow) }
+    }
+    if mods.ctrl && mods.shift && !mods.alt {
+        if key == .Char('t') { return .Some(.NewTab) }
+        if key == .Char('w') { return .Some(.CloseActivePane) }
+        if key == .Char('d') { return .Some(.SplitRight) }
+        if key == .Char('e') { return .Some(.SplitDown) }
+        if key == .Tab { return .Some(.PrevTab) }
+        if key == .PageUp { return .Some(.MoveTabLeft) }
+        if key == .Left { return .Some(.MoveTabLeft) }
+        if key == .PageDown { return .Some(.MoveTabRight) }
+        if key == .Right { return .Some(.MoveTabRight) }
+        if key == .Char('[') { return .Some(.PrevPane) }
+        if key == .Char('{') { return .Some(.PrevPane) }
+        if key == .Char(']') { return .Some(.NextPane) }
+        if key == .Char('}') { return .Some(.NextPane) }
+        if key == .Enter { return .Some(.ToggleMaximizePane) }
+        if key == .Char('f') { return .Some(.OpenFind) }
+        if key == .Char('c') { return .Some(.Copy) }
+        if key == .Char('v') { return .Some(.Paste) }
+        if key == .Char('k') { return .Some(.ClearBlocks) }
+        if key == .Char('=') { return .Some(.ZoomIn) }
+        if key == .Char('+') { return .Some(.ZoomIn) }
+        if key == .Char('_') { return .Some(.ZoomOut) }
+        if key == .Char('-') { return .Some(.ZoomOut) }
+        if key == .Up && !ctx.in_alt_screen { return .Some(.ScrollBlockTop) }
+        if key == .Down && !ctx.in_alt_screen { return .Some(.ScrollBlockBottom) }
+    }
+    if mods.ctrl && !mods.shift && mods.alt {
+        if key == .Up { return .Some(.FocusPaneUp) }
+        if key == .Down { return .Some(.FocusPaneDown) }
+        if key == .Left { return .Some(.FocusPaneLeft) }
+        if key == .Right { return .Some(.FocusPaneRight) }
+        if key == .Char('i') { return .Some(.ToggleSyncInputs) }
+    }
+    if mods.ctrl && mods.shift && mods.alt {
+        if key == .Char('c') { return .Some(.CopyBlockOutput) }
+    }
+    if !mods.ctrl && mods.shift && !mods.alt && !ctx.in_alt_screen {
+        if key == .PageUp { return .Some(.ScrollPageUp) }
+        if key == .PageDown { return .Some(.ScrollPageDown) }
+        if key == .Home { return .Some(.ScrollToTop) }
+        if key == .End { return .Some(.ScrollToBottom) }
+    }
+    .None
+}
