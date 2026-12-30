@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Note: Vein focuses strictly on **concrete terminal emulator features** (VT/PTY emulation, panes/tabs, selection, find, keybindings, themes, configuration). Non-terminal surfaces such as AI agents, cloud sync, accounts, or file-tree sidebars are out of scope.
+        Note: Redline focuses strictly on **concrete terminal emulator features** (VT/PTY emulation, panes/tabs, selection, find, keybindings, themes, configuration). Non-terminal surfaces such as AI agents, cloud sync, accounts, or file-tree sidebars are out of scope.
   - type: textarea
     id: problem
     attributes:

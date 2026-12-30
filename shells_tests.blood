@@ -1,4 +1,4 @@
-namespace vein.shells
+namespace redline.shells
 
 test "classify shell paths and select profile icons" {
     assert classify_shell("C:\\Tools\\PWSH.EXE") == .PowerShell

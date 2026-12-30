@@ -1,4 +1,4 @@
-namespace vein.git
+namespace redline.git
 
 test "branch labels omit zero counters and preserve indicator order" {
     let info = GitInfo { repo_root: "/", branch: "main" }
@@ -57,7 +57,7 @@ test "relative worktree pointers resolve against their owning folder" {
     }
 }
 
-test "clock and chip text match Vein at Unicode and length boundaries" {
+test "clock and chip text match Redline at Unicode and length boundaries" {
     assert format_hhmm(0, 7) == "00:07"
     assert format_hhmm(23, 59) == "23:59"
     assert truncate_from_beginning("aβ🚀é", 3) == "…🚀é"

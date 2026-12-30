@@ -1,4 +1,4 @@
-namespace vein.app
+namespace redline.app
 
 @derive(Copy, Eq, Show)
 pub enum SettingsCategory { Appearance, Sidebar, BottomBar, Features, Shortcuts, Config }
@@ -9,7 +9,7 @@ priv fn open_settings_page(mut a: AppState, cat: SettingsCategory) {
     a.settings_scroll = 0.0
     a.settings_search = ""
     a.settings_search_focused = false
-    let _ = vein.layout.open_settings_tab(mut a.layout)
+    let _ = redline.layout.open_settings_tab(mut a.layout)
     a.dirty = true
 }
 
@@ -26,16 +26,16 @@ priv fn sync_settings(mut a: AppState) {
 priv fn reset_settings(mut a: AppState, cat: SettingsCategory) {
     match cat {
         .Appearance => {
-            a.config.appearance = vein.config.AppearanceConfig {}
+            a.config.appearance = redline.config.AppearanceConfig {}
             apply_theme_live(mut a, .Dark)
             a.font_reload_request = true
         }
-        .Sidebar => a.config.sidebar = vein.config.SidebarConfig {}
-        .BottomBar => a.config.bottom_bar = vein.config.BottomBarConfig {}
-        .Features => a.config.terminal = vein.config.TerminalConfig {}
+        .Sidebar => a.config.sidebar = redline.config.SidebarConfig {}
+        .BottomBar => a.config.bottom_bar = redline.config.BottomBarConfig {}
+        .Features => a.config.terminal = redline.config.TerminalConfig {}
         .Shortcuts => return
         .Config => {
-            a.config = vein.config.VeinConfig {}
+            a.config = redline.config.RedlineConfig {}
             apply_theme_live(mut a, .Dark)
             a.font_reload_request = true
         }
@@ -219,7 +219,7 @@ priv fn settings_rows(a: AppState) -> Vec<SettingRow> {
         add_setting(mut rows, query, .Config, .OpenFile, "Open settings.toml", if a.config_path is .Some(path) { path.clone() } else { "No file loaded" }, .Action("Open file"))
         add_setting(mut rows, query, .Config, .Reload, "Reload configuration", "Read settings from disk", .Action("Reload"))
         add_setting(mut rows, query, .Config, .OpenFolder, "Open launch configs folder", "Browse saved tab layouts", .Action("Open folder"))
-        add_setting(mut rows, query, .Config, .Logs, "View Vein logs", "Inspect application diagnostics", .Action("View logs"))
+        add_setting(mut rows, query, .Config, .Logs, "View Redline logs", "Inspect application diagnostics", .Action("View logs"))
         add_setting(mut rows, query, .Config, .ResetAll, "Reset all settings to defaults", "Restore every section", .Action("Reset all"))
     }
     rows
@@ -320,7 +320,7 @@ priv fn settings_frame(a: AppState, count: u64) -> SettingsFrame {
     SettingsFrame { sx, nav, cx: sx + nav, cw, sh, width, height, scroll }
 }
 
-priv fn settings_nav_item(i: u64) -> (SettingsCategory, vein.icons.IconId) {
+priv fn settings_nav_item(i: u64) -> (SettingsCategory, redline.icons.IconId) {
     if i == 0 { return (.Appearance, .Layers) }
     if i == 1 { return (.Sidebar, .LayoutLeft) }
     if i == 2 { return (.BottomBar, .Terminal) }
@@ -438,7 +438,7 @@ priv fn draw_settings_tab(a: AppState, mut v: ui.View<u8>) {
     let box_hot = (a.popup is .None) && settings_hit(a, f.sx, box)
     card(mut v, "searchBox", box.x, box.y, box.w, box.h, if !focused && box_hot { t.surface_2 } else { t.surface_1 }, if focused { t.accent } else if box_hot { t.fg_overlay_4 } else { t.menu_border }, 6.0)
     let empty = a.settings_search.is_empty()
-    let window = vein.find.find_view_window(a.settings_search, a.settings_search.len(), box.w - 46.0, 7.0)
+    let window = redline.find.find_view_window(a.settings_search, a.settings_search.len(), box.w - 46.0, 7.0)
     let query = a.settings_search[window.0..a.settings_search.len()]
     let hint = if empty && !focused { "Search settings..." } else if focused { "${query}|" } else { query }
     label(mut v, "query", box.x + 9.0, box.y + 6.0, box.w - 35.0, hint, if empty && !focused { t.text_sub } else { t.text_main }, 12.0, a.ui_face)
@@ -544,7 +544,7 @@ priv fn settings_tab_keyboard(mut a: AppState, ev: ui.engine.HostEvent) -> bool 
         } else if ev.kind == ui.engine.EV_KEY && key == .Some(.Backspace) {
             let n = std.text.grapheme_count(a.settings_search)
             if n > 0 {
-                let end = vein.find.grapheme_byte_offset(a.settings_search, n - 1)
+                let end = redline.find.grapheme_byte_offset(a.settings_search, n - 1)
                 a.settings_search = a.settings_search[0..end].clone()
             }
         } else if ev.kind == ui.engine.EV_KEY && key == .Some(.Escape) {

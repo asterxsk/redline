@@ -1,12 +1,12 @@
-namespace vein
+namespace redline
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, vein.winchrome.Native, std.sys.FsSys, std.sys.Threads.Live, ui.WindowHost, ui.desktop.DesktopSys, pty.PtySys, std.os.Libc } {
+    provide { std.sys.Host, redline.winchrome.Native, std.sys.FsSys, std.sys.Threads.Live, ui.WindowHost, ui.desktop.DesktopSys, pty.PtySys, std.os.Libc } {
         provide { ui.desktop.Host.Live } {
             let start = ui.WindowHost.now_ns()
             let args = std.os.args()
-            if !args.is_empty() { vein.winchrome.Native.stdio() }
-            let cli = vein.config.parse_cli_args(args.view_of())
+            if !args.is_empty() { redline.winchrome.Native.stdio() }
+            let cli = redline.config.parse_cli_args(args.view_of())
             if !cli.warnings.is_empty() {
                 for err in cli.warnings {
                     std.sys.Stdio.eprintln("Error: $err")
@@ -14,24 +14,24 @@ pub fn main() -> u8 {
                 return 2u8
             }
             if cli.cwd is .Some(dir) {
-                if vein.config.validate_cwd(dir) is .Some(err) {
+                if redline.config.validate_cwd(dir) is .Some(err) {
                     std.sys.Stdio.eprintln("Error: $err")
                     return 2u8
                 }
             }
             if cli.shell is .Some(sh) {
-                if vein.config.validate_shell(sh) is .Some(err) {
+                if redline.config.validate_shell(sh) is .Some(err) {
                     std.sys.Stdio.eprintln("Error: $err")
                     return 2u8
                 }
             }
-            let config_path = vein.config.default_config_path()
-            let cfg = vein.config.load_or_create()
-            let options = vein.app.RunOptions {
+            let config_path = redline.config.default_config_path()
+            let cfg = redline.config.load_or_create()
+            let options = redline.app.RunOptions {
                 bench_exit: args.contains("--bench-exit"),
                 verify: args.contains("--verify-script"),
             }
-            vein.app.run(cfg,cli,config_path,start,options)
+            redline.app.run(cfg,cli,config_path,start,options)
         }
     }
 }

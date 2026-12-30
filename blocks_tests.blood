@@ -1,4 +1,4 @@
-namespace vein.blocks
+namespace redline.blocks
 
 test "OSC 133 prompt input execution and exit" {
     let t = BlockTracker.new()

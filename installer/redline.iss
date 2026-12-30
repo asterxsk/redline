@@ -1,14 +1,14 @@
-; Vein Windows Installer (Inno Setup 6)
+; Redline Windows Installer (Inno Setup 6)
 ; Build via: pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
 
 #ifndef AppVersion
   #define AppVersion "0.1.0"
 #endif
 
-#define AppName "Vein"
-#define AppPublisher "Vein Contributors"
-#define AppExeName "vein.exe"
-#define AppIdGuid "{{7B4E3C9A-6D21-4F8E-9C1B-3A8D5E2F1047}"
+#define AppName "Redline"
+#define AppPublisher "Redline Contributors"
+#define AppExeName "redline.exe"
+#define AppIdGuid "{{E9C4B2A1-5F87-4D3E-9A12-8C6F4D2B7E31}"
 #define RepoRoot ".."
 
 [Setup]
@@ -26,11 +26,11 @@ PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.18362
-SetupIconFile={#RepoRoot}\vein.ico
+SetupIconFile={#RepoRoot}\redline.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName}
 OutputDir={#RepoRoot}\dist
-OutputBaseFilename=Vein-Setup-{#AppVersion}-x64
+OutputBaseFilename=Redline-Setup-{#AppVersion}-x64
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -42,8 +42,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "startmenu"; Description: "Create a Start Menu shortcut"; GroupDescription: "Shortcuts:"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
-Name: "addtopath"; Description: "Add Vein to user PATH (enables 'vein' from any shell)"; GroupDescription: "Shell Integration:"
-Name: "contextmenu"; Description: "Add ""Open in Vein"" to folder context menus"; GroupDescription: "Shell Integration:"
+Name: "addtopath"; Description: "Add Redline to user PATH (enables 'redline' from any shell)"; GroupDescription: "Shell Integration:"
+Name: "contextmenu"; Description: "Add ""Open in Redline"" to folder context menus"; GroupDescription: "Shell Integration:"
 
 [Files]
 Source: "{#RepoRoot}\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
@@ -51,21 +51,21 @@ Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{%USERPROFILE}"; AppUserModelID: "dev.vein.Terminal"; Tasks: startmenu
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{%USERPROFILE}"; AppUserModelID: "dev.vein.Terminal"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{%USERPROFILE}"; AppUserModelID: "dev.redline.Terminal"; Tasks: startmenu
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{%USERPROFILE}"; AppUserModelID: "dev.redline.Terminal"; Tasks: desktopicon
 
 [Registry]
 ; User PATH registration (cleanly removed on uninstall via [Code])
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Tasks: addtopath; Check: NeedsAddPath(ExpandConstant('{app}'))
 
-; Windows Explorer "Open in Vein" context menu (background & folder)
-Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Vein"; ValueType: string; ValueName: ""; ValueData: "Open in Vein"; Tasks: contextmenu; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Vein"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExeName}"",0"; Tasks: contextmenu
-Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Vein\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" --cwd ""%V"""; Tasks: contextmenu
+; Windows Explorer "Open in Redline" context menu (background & folder)
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Redline"; ValueType: string; ValueName: ""; ValueData: "Open in Redline"; Tasks: contextmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Redline"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExeName}"",0"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Redline\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" --cwd ""%V"""; Tasks: contextmenu
 
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\Vein"; ValueType: string; ValueName: ""; ValueData: "Open in Vein"; Tasks: contextmenu; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\Vein"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExeName}"",0"; Tasks: contextmenu
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\Vein\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" --cwd ""%V"""; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\Redline"; ValueType: string; ValueName: ""; ValueData: "Open in Redline"; Tasks: contextmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\Redline"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExeName}"",0"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\Redline\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" --cwd ""%V"""; Tasks: contextmenu
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent

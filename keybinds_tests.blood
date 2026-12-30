@@ -1,4 +1,4 @@
-namespace vein.keybinds
+namespace redline.keybinds
 
 test "ctrl shortcuts" {
     let mods = vt.KeyMods { ctrl: true }

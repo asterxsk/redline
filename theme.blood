@@ -1,6 +1,6 @@
-namespace vein.theme
+namespace redline.theme
 
-pub struct VeinTheme {
+pub struct RedlineTheme {
     bg: ui.Color,
     surface_1: ui.Color,
     surface_2: ui.Color,
@@ -36,11 +36,11 @@ priv fn rgb(hex: u32) -> vt.Rgb {
     vt.Rgb.new(bytes[0], bytes[1], bytes[2])
 }
 
-pub fn terminal_theme(kind: vein.config.ThemeKind) -> ui.terminal.Theme {
+pub fn terminal_theme(kind: redline.config.ThemeKind) -> ui.terminal.Theme {
     let dark = kind == .Dark
     let bg = if dark { rgb(0x050505) } else { rgb(0xFFFFFF) }
     let fg = if dark { rgb(0xFFFFFF) } else { rgb(0x111111) }
-    let accent = if dark { rgb(0x19AAD8) } else { rgb(0x00C2FF) }
+    let accent = if dark { rgb(0xE52538) } else { rgb(0xE52538) }
     let ansi: [vt.Rgb; 16] = if dark {
         [
             rgb(0x616161), rgb(0xFF8272), rgb(0xB4FA72), rgb(0xFEFDC2),
@@ -57,15 +57,15 @@ pub fn terminal_theme(kind: vein.config.ThemeKind) -> ui.terminal.Theme {
         ]
     }
     ui.terminal.Theme {
-        fg, bg, ansi, cursor: if dark { accent } else { rgb(0x006B8F) }, cursor_text: bg,
+        fg, bg, ansi, cursor: if dark { accent } else { rgb(0xB81426) }, cursor_text: bg,
         selection_bg: accent, selection_alpha: if dark { 0.40 } else { 0.27 },
         match_bg: if dark { rgb(0xB48C28) } else { rgb(0xE8C840) },
         active_match_bg: rgb(0xFF9E2C),
-        link_color: if dark { accent } else { rgb(0x006B8F) },
+        link_color: if dark { accent } else { rgb(0xB81426) },
     }
 }
 
-pub fn palette(kind: vein.config.ThemeKind) -> vt.Palette {
+pub fn palette(kind: redline.config.ThemeKind) -> vt.Palette {
     let theme = terminal_theme(kind)
     vt.Palette {
         base_ansi: theme.ansi, base_fg: theme.fg, base_bg: theme.bg, base_cursor: theme.cursor,
@@ -74,13 +74,13 @@ pub fn palette(kind: vein.config.ThemeKind) -> vt.Palette {
     }
 }
 
-pub fn VeinTheme.for_kind(kind: vein.config.ThemeKind) -> VeinTheme {
+pub fn RedlineTheme.for_kind(kind: redline.config.ThemeKind) -> RedlineTheme {
     let theme = terminal_theme(kind)
     let bg = ui.terminal.srgb_to_ui(theme.bg, 1.0)
     let text = ui.terminal.srgb_to_ui(theme.fg, 1.0)
     let accent = ui.terminal.srgb_to_ui(theme.link_color, 1.0)
     let sel_ui = ui.terminal.srgb_to_ui(theme.selection_bg, 1.0)
-    VeinTheme {
+    RedlineTheme {
         bg, text, accent,
         divider_hover: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x8A94A6 } else { 0x647084 }), 1.0),
         surface_1: bg.mix_srgb(text, 0.05),
@@ -90,7 +90,7 @@ pub fn VeinTheme.for_kind(kind: vein.config.ThemeKind) -> VeinTheme {
         fg_overlay_5: bg.mix_srgb(text, if kind == .Dark { 0.40 } else { 0.66 }),
         text_main: bg.mix_srgb(text, 0.90),
         text_sub: bg.mix_srgb(text, if kind == .Dark { 0.60 } else { 0.76 }),
-        sync_color: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x4A93FF } else { 0x006B8F }), 1.0),
+        sync_color: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0xFF4D5E } else { 0xB81426 }), 1.0),
         error: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0xFF8272 } else { 0xC92A2A }), 1.0),
         wash: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x1E1110 } else { 0xFCEAEA }), 1.0),
         toast: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x2A2A2A } else { 0xF3F3F3 }), 1.0),
@@ -103,14 +103,14 @@ pub fn VeinTheme.for_kind(kind: vein.config.ThemeKind) -> VeinTheme {
         find_match_bg: ui.terminal.srgb_to_ui(theme.match_bg, if kind == .Dark { 0.18 } else { 0.18 }),
         find_active_bg: ui.terminal.srgb_to_ui(theme.active_match_bg, if kind == .Dark { 0.30 } else { 0.22 }),
         block_divider: bg.mix_srgb(text, if kind == .Dark { 0.10 } else { 0.16 }),
-        block_selected_bg: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x0A2E39 } else { 0xE5F3F9 }), 1.0),
-        block_selected_divider: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x22424C } else { 0xB8DCEB }), 1.0),
+        block_selected_bg: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x360E15 } else { 0xFCEAED }), 1.0),
+        block_selected_divider: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x59232C } else { 0xF0B8C2 }), 1.0),
         menu_bg: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x1E1E1E } else { 0xFFFFFF }), 1.0),
         menu_border: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x343434 } else { 0xD8D8D8 }), 1.0),
         menu_sep: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x3A3A3A } else { 0xE0E0E0 }), 1.0),
         menu_hover: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x2A2A2A } else { 0xF0F0F0 }), 1.0),
         menu_disabled: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x666666 } else { 0xA0A0A0 }), 1.0),
-        gear_active_fg: ui.terminal.srgb_to_ui(rgb(if kind == .Dark { 0x050505 } else { 0xFFFFFF }), 1.0),
+        gear_active_fg: ui.terminal.srgb_to_ui(rgb(0xFFFFFF), 1.0),
         dim_overlay: if kind == .Dark { bg.with_alpha(0.35) } else { text.with_alpha(0.08) },
     }
 }

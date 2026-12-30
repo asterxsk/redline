@@ -1,4 +1,4 @@
-namespace vein.app
+namespace redline.app
 
 priv fn tab_bar_interactive(a: AppState) -> bool {
     if a.y < 0.0 || a.y >= 34.0 { return false }
@@ -95,8 +95,8 @@ priv fn desired_cursor(a: AppState) -> ui.PointerCursor {
     if bottom_bar_h(a) > 0.0 && a.y >= a.height - bottom_bar_h(a) {
         return if bottom_bar_interactive(a) { .Pointer } else { .Default }
     }
-    if vein.layout.active_is_settings(a.layout) { return settings_cursor(a) }
-    let div: Option<vein.layout.SplitDivider> = if a.dragging_split is .Some(d) { .Some(d) } else { a.hovered_divider }
+    if redline.layout.active_is_settings(a.layout) { return settings_cursor(a) }
+    let div: Option<redline.layout.SplitDivider> = if a.dragging_split is .Some(d) { .Some(d) } else { a.hovered_divider }
     if div is .Some(d) {
         return if d.dir == .Horizontal { .ResizeEW } else { .ResizeNS }
     }
@@ -142,7 +142,7 @@ pub fn persist_config(mut a: AppState) -> bool needs { std.sys.Fs } {
         let h = if a.height < 240.0 { 240.0 } else if a.height > 4320.0 { 4320.0 } else { a.height }
         saved.window.width = w
         saved.window.height = h
-        if vein.config.save_at(path, saved) {
+        if redline.config.save_at(path, saved) {
             a.persisted_config = saved
             return true
         }
@@ -189,7 +189,7 @@ priv fn open_links(mut a: AppState) needs { ui.desktop.Host, std.sys.Stdio } {
             try {
                 if (url.contains("://") && !url.starts_with("file://")) || url.starts_with("mailto:") {
                     ui.desktop.open_url(url)?
-                } else { ui.desktop.reveal_file(vein.selection.resolve_local_path(url, a.sessions[i].cwd))? }
+                } else { ui.desktop.reveal_file(redline.selection.resolve_local_path(url, a.sessions[i].cwd))? }
             } catch { ui.desktop.Error.Unsupported => std.sys.Stdio.eprintln("Unable to open terminal link"), ui.desktop.Error.InvalidUrl { .. } => std.sys.Stdio.eprintln("Unable to open terminal link"),
                 ui.desktop.Error.InvalidInput { .. } => std.sys.Stdio.eprintln("Unable to open terminal link"), ui.desktop.Error.Failed { .. } => std.sys.Stdio.eprintln("Unable to open terminal link") }
         }
@@ -200,9 +200,9 @@ priv fn open_links(mut a: AppState) needs { ui.desktop.Host, std.sys.Stdio } {
 priv fn update(mut a: AppState,now: u64) needs { pty.PtySys, std.os.Libc } {
     for i in 0..a.sessions.len() {
         a.sessions[i].blocks.clock = a.clock_text.clone()
-        vein.session.poll(mut a.sessions[i],now)
+        redline.session.poll(mut a.sessions[i],now)
         if a.sessions[i].exited && a.sessions[i].pty_handle is .Some(_) {
-            vein.session.shutdown(mut a.sessions[i])
+            redline.session.shutdown(mut a.sessions[i])
             a.sessions[i].title = "Shell exited"
             a.dirty = true
         }
@@ -226,14 +226,14 @@ priv fn update(mut a: AppState,now: u64) needs { pty.PtySys, std.os.Libc } {
         a.sessions[i].descent_ratio = a.descent_ratio
         let pad = if a.sessions[i].pane.term.is_alt_screen() { a.config.appearance.alt_screen_padding } else { a.config.appearance.window_padding }
         let changed = a.sessions[i].pane.metrics.cell_h != a.font_size*a.config.appearance.line_height_ratio || ratios_changed || a.sessions[i].pane.font_size_pt != a.font_size || a.sessions[i].pane.metrics.pad_x != pad
-        if changed { vein.session.metrics(mut a.sessions[i],a.config.appearance,a.font_size) }
+        if changed { redline.session.metrics(mut a.sessions[i],a.config.appearance,a.font_size) }
         let pw = r.w - if r.x+r.w < term_x(a)+term_w(a) { 1.0 } else { 0.0 }
         let ph = r.h - if r.y+r.h < a.height-bottom_bar_h(a) { 1.0 } else { 0.0 }
         let offset = strip(visible.len())
         let height = if ph > offset { ph-offset } else { 1.0 }
         if changed || a.sessions[i].width != pw || a.sessions[i].height != height {
             a.sessions[i].custom_hover = .None
-            vein.session.resize(mut a.sessions[i],pw,height,now)
+            redline.session.resize(mut a.sessions[i],pw,height,now)
         }
     }
 }
@@ -264,18 +264,18 @@ priv fn reload_chrome_icons(mut a: AppState, mut win: ui.Window) needs { ui.Wind
     a.icons.main.clear()
     a.icons.sub.clear()
     a.icons.indicator.clear()
-    let ids: Vec<vein.icons.IconId> = [
+    let ids: Vec<redline.icons.IconId> = [
         .LayoutLeft, .PowerShell, .Terminal, .Plus, .Close, .Folder, .File, .GitBranch,
         .Clock, .ChevronDown, .ChevronRight, .ChevronUp, .Refresh, .LinkHorizontal,
         .Maximize, .Copy, .Settings, .DotsVertical, .GitBash, .Worktree, .Layers, .Bookmark
     ]
     for id in ids {
-        a.icons.main.push(win.upload_image(vein.icons.tint_rgba(id,a.theme.text_main).view_of(),32,32))
-        a.icons.sub.push(win.upload_image(vein.icons.tint_rgba(id,a.theme.text_sub).view_of(),32,32))
-        a.icons.indicator.push(win.upload_image(vein.icons.tint_rgba(id,if id == .LinkHorizontal { a.theme.sync_color } else if id == .Maximize { a.theme.text_main } else { a.theme.fg_overlay_5 }).view_of(),32,32))
+        a.icons.main.push(win.upload_image(redline.icons.tint_rgba(id,a.theme.text_main).view_of(),32,32))
+        a.icons.sub.push(win.upload_image(redline.icons.tint_rgba(id,a.theme.text_sub).view_of(),32,32))
+        a.icons.indicator.push(win.upload_image(redline.icons.tint_rgba(id,if id == .LinkHorizontal { a.theme.sync_color } else if id == .Maximize { a.theme.text_main } else { a.theme.fg_overlay_5 }).view_of(),32,32))
     }
-    a.icons.gear_active = .Some(win.upload_image(vein.icons.tint_rgba(.Settings, a.theme.gear_active_fg).view_of(), 32, 32))
-    a.icons.bookmark_accent = .Some(win.upload_image(vein.icons.tint_rgba(.Bookmark, a.theme.accent).view_of(), 32, 32))
+    a.icons.gear_active = .Some(win.upload_image(redline.icons.tint_rgba(.Settings, a.theme.gear_active_fg).view_of(), 32, 32))
+    a.icons.bookmark_accent = .Some(win.upload_image(redline.icons.tint_rgba(.Bookmark, a.theme.accent).view_of(), 32, 32))
     a.theme_reload_icons = false
 }
 
@@ -320,7 +320,7 @@ priv fn measure_chrome(mut a: AppState,mut win: ui.Window) needs { ui.WindowHost
     space -= chip_advance(a.pane_chip_width)
     a.cwd_width = if bar.show_cwd { measure_chip(mut win,folder_name(a),size,a.ui_semibold_face,space) } else { 0.0 }
     space -= chip_advance(a.cwd_width)
-    a.git_width = if bar.show_git_branch && a.git_info is .Some(info) { measure_chip(mut win,vein.git.label_with_dirty(info,bar.show_git_dirty),size,a.ui_semibold_face,space) } else { 0.0 }
+    a.git_width = if bar.show_git_branch && a.git_info is .Some(info) { measure_chip(mut win,redline.git.label_with_dirty(info,bar.show_git_dirty),size,a.ui_semibold_face,space) } else { 0.0 }
     space -= chip_advance(a.git_width)
     a.shell_chip_width = if bar.show_shell { measure_chip(mut win,shell_chip(a).1,size,a.ui_semibold_face,space) } else { 0.0 }
     space -= chip_advance(a.shell_chip_width)
@@ -331,36 +331,36 @@ priv fn measure_chrome(mut a: AppState,mut win: ui.Window) needs { ui.WindowHost
 
 priv fn update_tree(mut a: AppState,cwd: str) needs { std.sys.Fs, pty.PtySys, std.os.Libc } {
     if sidebar_w(a) <= 0.0 || !a.config.sidebar.show_files { return }
-    let opts = vein.sidebar.TreeOptions { show_hidden: a.config.sidebar.show_hidden_files, dirs_first: a.config.sidebar.dirs_first }
-    if a.tree.entries.is_empty() { a.tree = vein.sidebar.FileTree.open(cwd, opts) }
+    let opts = redline.sidebar.TreeOptions { show_hidden: a.config.sidebar.show_hidden_files, dirs_first: a.config.sidebar.dirs_first }
+    if a.tree.entries.is_empty() { a.tree = redline.sidebar.FileTree.open(cwd, opts) }
     if a.tree_parent {
-        if a.tree.parent_dir() is .Some(parent) { a.tree = vein.sidebar.FileTree.open(parent, opts) }
+        if a.tree.parent_dir() is .Some(parent) { a.tree = redline.sidebar.FileTree.open(parent, opts) }
         a.tree_parent = false
     }
     if a.tree_refresh {
-        a.tree = vein.sidebar.FileTree.open(a.tree.root().unwrap_or(cwd.clone()), opts)
+        a.tree = redline.sidebar.FileTree.open(a.tree.root().unwrap_or(cwd.clone()), opts)
         a.tree_refresh = false
     }
     if a.tree_click is .Some(row) {
         if a.tree.click(row) is .Some(path) {
             let i = index(a,active(a))
-            if vein.layout.active_is_settings(a.layout) { a.open_file_request = .Some(path) }
-            else if i < a.sessions.len() { vein.session.write_paste(mut a.sessions[i],vein.sidebar.format_paste_path(path)) }
+            if redline.layout.active_is_settings(a.layout) { a.open_file_request = .Some(path) }
+            else if i < a.sessions.len() { redline.session.write_paste(mut a.sessions[i],redline.sidebar.format_paste_path(path)) }
         }
         a.tree.scroll_by(0.0,(a.height-files_list_y(a)-SIDEBAR_BOTTOM_PAD).max(0.0),SIDEBAR_ROW_H)
         a.tree_click = .None
     }
 }
 
-priv fn local_time() -> str needs { vein.winchrome.Native } {
+priv fn local_time() -> str needs { redline.winchrome.Native } {
     let bytes = [0u8,0u8,0u8,0u8,0u8]
-    vein.winchrome.Native.local_hhmm(mut bytes)
+    redline.winchrome.Native.local_hhmm(mut bytes)
     std.text.from_utf8_slice(bytes) ?? "00:00"
 }
 
-priv fn local_date() -> str needs { vein.winchrome.Native } {
+priv fn local_date() -> str needs { redline.winchrome.Native } {
     let bytes = [0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8]
-    vein.winchrome.Native.local_ymd(mut bytes)
+    redline.winchrome.Native.local_ymd(mut bytes)
     std.text.from_utf8_slice(bytes) ?? ""
 }
 
@@ -393,31 +393,31 @@ priv fn load_terminal_font(mut a: AppState,mut win: ui.Window) needs { ui.Window
     }
 }
 
-pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Option<str>,start: u64,options: RunOptions) -> u8
-    needs { vein.winchrome.Native, std.sys.FsSys, std.sys.Threads, std.sys.Process, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
-    let win = ui.Window.open(cfg.window.width,cfg.window.height,"Vein",if cli.theme.unwrap_or(cfg.appearance.theme) == .Dark { .Dark } else { .Light },.Standard {})
-    if !win.is_open() { std.sys.Stdio.eprintln("Unable to open Vein"); return 1u8 }
-    if !vein.winchrome.Native.attach() { win.close(); return 1u8 }
+pub fn run(cfg: redline.config.RedlineConfig,cli: redline.config.CliArgs,config_path: Option<str>,start: u64,options: RunOptions) -> u8
+    needs { redline.winchrome.Native, std.sys.FsSys, std.sys.Threads, std.sys.Process, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let win = ui.Window.open(cfg.window.width,cfg.window.height,"Redline",if cli.theme.unwrap_or(cfg.appearance.theme) == .Dark { .Dark } else { .Light },.Standard {})
+    if !win.is_open() { std.sys.Stdio.eprintln("Unable to open Redline"); return 1u8 }
+    if !redline.winchrome.Native.attach() { win.close(); return 1u8 }
     let a = new(cfg,cli,true,start)
-    if a.home_dir.is_empty() { a.home_dir = vein.config.default_home_dir().replace("\\","/") }
+    if a.home_dir.is_empty() { a.home_dir = redline.config.default_home_dir().replace("\\","/") }
     if a.sessions[0].cwd.is_empty() { a.sessions[0].cwd = a.home_dir.clone() }
     a.sessions[0].cwd = a.sessions[0].cwd.replace("\\","/")
     a.sessions[0].blocks.cwd = a.sessions[0].cwd.clone()
-    a.shells = vein.shells.detect_installed_shells()
-    if vein.config.launch_configs_dir() is .Some(dir) {
-        a.launch_configs = vein.config.load_launch_configs_in(dir)
+    a.shells = redline.shells.detect_installed_shells()
+    if redline.config.launch_configs_dir() is .Some(dir) {
+        a.launch_configs = redline.config.load_launch_configs_in(dir)
     }
     load_chrome(mut a,mut win)
     let last_clock = 0u64
     let git_dir = ""
-    let git_job = Vec.new_linear<std.sys.Thread<(str,Option<vein.git.GitInfo>)>>()
+    let git_job = Vec.new_linear<std.sys.Thread<(str,Option<redline.git.GitInfo>)>>()
     let next_git = 0u64
     a.config_path = config_path.clone()
     // DirectWrite reserves built-in slots, so bind the terminal to user faces.
     load_terminal_font(mut a,mut win)
     if cli.position is .Some(pos) {
         let _ = win.set_panel_origin(pos.0,pos.1)
-        vein.winchrome.Native.set_pos(pos.0,pos.1)
+        redline.winchrome.Native.set_pos(pos.0,pos.1)
     }
     let scene = ui.Scene.new<u8>(a.width,a.height)
     let events = std.buf.filled<ui.engine.HostEvent>(256,ui.engine.HostEvent {kind:0,mods:0,a:0,b:0,t_ns:0})
@@ -434,8 +434,8 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
             host(mut a,ev,read_ime(win,ev))
             match a.window_action {
                 .None => ()
-                .Minimize => vein.winchrome.Native.minimize()
-                .ToggleMaximize => vein.winchrome.Native.toggle()
+                .Minimize => redline.winchrome.Native.minimize()
+                .ToggleMaximize => redline.winchrome.Native.toggle()
                 .Close => { done = true; break }
             }
             a.window_action = .None
@@ -447,7 +447,7 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
             desktop(mut a,mut win,!options.verify && !options.bench_exit)
         }
         if done || a.layout.tabs.is_empty() { break }
-        if vein.winchrome.Native.hover_cleared() && a.captured_pane is .None && a.dragging_split is .None && !a.find_dragging && (a.x >= 0.0 || a.y >= 0.0) {
+        if redline.winchrome.Native.hover_cleared() && a.captured_pane is .None && a.dragging_split is .None && !a.find_dragging && (a.x >= 0.0 || a.y >= 0.0) {
             a.x = -1.0
             a.y = -1.0
             a.hovered_divider = .None
@@ -467,8 +467,8 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
             git_dir = cwd.clone()
             if a.config.sidebar.show_worktrees { a.refresh_worktrees_request = true }
             a.git_info = .None
-            if vein.git.fast_git_branch(cwd) is .Some((root,branch)) {
-                a.git_info = .Some(vein.git.GitInfo { repo_root: root,branch })
+            if redline.git.fast_git_branch(cwd) is .Some((root,branch)) {
+                a.git_info = .Some(redline.git.GitInfo { repo_root: root,branch })
             }
             a.git_refresh = a.git_info is .Some(_)
             a.git_due = now
@@ -485,7 +485,7 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
             a.git_refresh = false
             next_git = now+1000000000u64
             match std.sys.Thread.spawn(cwd.clone(),{ move dir =>
-                (dir.clone(),vein.git.query_git_status(dir))
+                (dir.clone(),redline.git.query_git_status(dir))
             }) {
                 .Ok(thread) => { git_job.push_linear(move thread) }
                 .Err(_) => ()
@@ -497,21 +497,21 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
         }
         if a.refresh_worktrees_request {
             a.refresh_worktrees_request = false
-            a.worktrees = if a.git_info is .Some(_) { vein.git.list_worktrees(cwd) } else { Vec.new() }
+            a.worktrees = if a.git_info is .Some(_) { redline.git.list_worktrees(cwd) } else { Vec.new() }
             a.dirty = true
         }
         if a.refresh_launch_configs_request {
             a.refresh_launch_configs_request = false
-            if vein.config.launch_configs_dir() is .Some(dir) {
-                a.launch_configs = vein.config.load_launch_configs_in(dir)
+            if redline.config.launch_configs_dir() is .Some(dir) {
+                a.launch_configs = redline.config.load_launch_configs_in(dir)
             }
             a.dirty = true
         }
         if a.create_sample_config_request {
             a.create_sample_config_request = false
-            if vein.config.launch_configs_dir() is .Some(dir) {
-                if vein.config.ensure_sample_launch_config(dir) is .Some(path) {
-                    a.launch_configs = vein.config.load_launch_configs_in(dir)
+            if redline.config.launch_configs_dir() is .Some(dir) {
+                if redline.config.ensure_sample_launch_config(dir) is .Some(path) {
+                    a.launch_configs = redline.config.load_launch_configs_in(dir)
                     a.open_file_request = .Some(path)
                     a.toast = "Created sample tab config"
                     a.toast_until = now + 2200000000u64
@@ -521,24 +521,24 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
         }
         if a.open_configs_dir_request {
             a.open_configs_dir_request = false
-            if vein.config.launch_configs_dir() is .Some(dir) {
+            if redline.config.launch_configs_dir() is .Some(dir) {
                 try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("Unable to create launch configs directory") }
                 a.open_file_request = .Some(dir)
             }
         }
         if a.open_logs_request {
             a.open_logs_request = false
-            if vein.config.log_file_path() is .Some(log_path) {
+            if redline.config.log_file_path() is .Some(log_path) {
                 try {
                     let parent = std.path.parent_in(std.path.host_flavor(), log_path)?
                     if !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
                     if !std.sys.Fs.exists(log_path)? {
-                        std.sys.write_text(log_path, "Vein terminal session log\n")?
+                        std.sys.write_text(log_path, "Redline terminal session log\n")?
                     }
                     a.open_file_request = .Some(log_path)
                 } catch {
-                    std.sys.IoError { .. } => std.sys.Stdio.eprintln("Unable to prepare Vein log file")
-                    std.NotFound { .. } => std.sys.Stdio.eprintln("Unable to resolve Vein log directory")
+                    std.sys.IoError { .. } => std.sys.Stdio.eprintln("Unable to prepare Redline log file")
+                    std.NotFound { .. } => std.sys.Stdio.eprintln("Unable to resolve Redline log directory")
                 }
             }
         }
@@ -554,7 +554,7 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
         if a.reload_config_request {
             a.reload_config_request = false
             if a.config_path is .Some(path) {
-                let loaded = vein.config.load_or_create_at(path)
+                let loaded = redline.config.load_or_create_at(path)
                 let prev_theme = a.config.appearance.theme
                 a.config = loaded.clone()
                 a.persisted_config = loaded
@@ -580,16 +580,16 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
         if a.create_worktree_request.clone() is .Some(branch) {
             a.create_worktree_request = .None
             if a.git_info is .Some(info) {
-                let target = vein.git.suggested_worktree_dir(info.repo_root, branch)
-                if vein.git.create_worktree(info.repo_root, branch, target) is .Some(err) {
+                let target = redline.git.suggested_worktree_dir(info.repo_root, branch)
+                if redline.git.create_worktree(info.repo_root, branch, target) is .Some(err) {
                     a.worktree_error = err
                 } else {
                     a.popup = .None
                     a.worktree_branch_input = ""
                     a.worktree_error = ""
-                    a.worktrees = vein.git.list_worktrees(cwd)
+                    a.worktrees = redline.git.list_worktrees(cwd)
                     let sh = a.config.terminal.shell.clone()
-                    let kind: vein.shells.ShellKind = if sh is .Some(p) { vein.shells.classify_shell(p) } else { .Default }
+                    let kind: redline.shells.ShellKind = if sh is .Some(p) { redline.shells.classify_shell(p) } else { .Default }
                     open_tab_with(mut a, target.replace("\\", "/"), sh, kind)
                     a.toast = "Created worktree $branch"
                     a.toast_until = now + 2500000000u64
@@ -602,13 +602,13 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
         if a.font_reload_request { load_terminal_font(mut a,mut win) }
         update(mut a,now)
         update_tree(mut a,cwd)
-        let maxed = vein.winchrome.Native.maximized()
+        let maxed = redline.winchrome.Native.maximized()
         if maxed != a.window_maximized { a.window_maximized = maxed; a.dirty = true }
         if !(a.popup is .None) {
-            vein.winchrome.Native.span(0.0, 0.0)
+            redline.winchrome.Native.span(0.0, 0.0)
         } else {
             let strip_info = tab_strip(a)
-            vein.winchrome.Native.span(strip_info.plus+44.0,strip_info.badges)
+            redline.winchrome.Native.span(strip_info.plus+44.0,strip_info.badges)
         }
         desktop(mut a,mut win,!options.verify && !options.bench_exit)
         if a.dirty {
@@ -623,7 +623,7 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
                 first = false
                 if a.startup_bench && !a.bench_printed {
                     let ms = (ui.WindowHost.now_ns()-a.startup_ns)/1000000
-                    std.sys.Stdio.write_out("VEIN_FIRST_FRAME_MS=$ms\n") ?? ()
+                    std.sys.Stdio.write_out("REDLINE_FIRST_FRAME_MS=$ms\n") ?? ()
                     a.bench_printed = true
                 }
                 if options.bench_exit {
@@ -647,7 +647,7 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
             }
             let ps = a.sessions[0].is_powershell
             if !sent && (!ps || a.sessions[0].blocks.at_prompt) {
-                host(mut a,ui.engine.HostEvent { kind: ui.engine.EV_COMMIT,mods:0,a:0,b:0,t_ns:now },"echo VEIN_VERIFY_OK")
+                host(mut a,ui.engine.HostEvent { kind: ui.engine.EV_COMMIT,mods:0,a:0,b:0,t_ns:now },"echo REDLINE_VERIFY_OK")
                 key(mut a,13,0)
                 sent = true
             }
@@ -655,7 +655,7 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
                 let marked = a.sessions[0].blocks.marked_osc133
                 let cwd = a.sessions[0].cwd.clone()
                 std.sys.Stdio.write_out("POWERSHELL=$ps OSC133=$marked CWD=$cwd\n") ?? ()
-                if ps && copy_text(a.sessions[0],true).trim() != "VEIN_VERIFY_OK" {
+                if ps && copy_text(a.sessions[0],true).trim() != "REDLINE_VERIFY_OK" {
                     std.sys.Stdio.eprintln("PowerShell block output did not match")
                     exit_code = 1u8
                     done = true
@@ -666,11 +666,11 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
                 dispatch(mut a,.PrevPane,now)
                 dispatch(mut a,.OpenFind,now)
                 let i = index(a,active(a))
-                vein.find.set_query(mut a.sessions[i].find,"VERIFY")
+                redline.find.set_query(mut a.sessions[i].find,"VERIFY")
                 find(mut a.sessions[i],0)
                 stage = now
             } else if stage > 0 && now-stage > 1800000000 {
-                std.sys.Stdio.write_out("VEIN_VERIFY_OK\n") ?? ()
+                std.sys.Stdio.write_out("REDLINE_VERIFY_OK\n") ?? ()
                 done = true
             } else if now-start > 15000000000 { std.sys.Stdio.eprintln("Verification timed out"); exit_code = 1u8; done = true }
         }

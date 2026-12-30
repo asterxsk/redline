@@ -7,7 +7,7 @@
 
 #pragma comment(linker, "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup")
 
-void vein_win_stdio(void) {
+void redline_win_stdio(void) {
     HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
     HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
     // AttachConsole can overwrite redirected handles inherited from cmd.exe.
@@ -99,7 +99,7 @@ static LRESULT CALLBACK chrome(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     return CallWindowProcW(previous, h, msg, wp, lp);
 }
 
-bool vein_win_attach(void) {
+bool redline_win_attach(void) {
     if (window) return true;
     HWND h = NULL;
     EnumThreadWindows(GetCurrentThreadId(), find_window, (LPARAM)&h);
@@ -119,24 +119,24 @@ bool vein_win_attach(void) {
         SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) != 0;
 }
 
-void vein_win_set_drag_span(float left, float right) { drag_left = left; drag_right = right; }
-void vein_win_set_pos(float x, float y) {
+void redline_win_set_drag_span(float left, float right) { drag_left = left; drag_right = right; }
+void redline_win_set_pos(float x, float y) {
     if (window) SetWindowPos(window, NULL, (int)x, (int)y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
-void vein_win_minimize(void) { if (window) ShowWindow(window, SW_MINIMIZE); }
-bool vein_win_is_maximized(void) { return window && IsZoomed(window); }
-void vein_win_toggle_maximize(void) {
+void redline_win_minimize(void) { if (window) ShowWindow(window, SW_MINIMIZE); }
+bool redline_win_is_maximized(void) { return window && IsZoomed(window); }
+void redline_win_toggle_maximize(void) {
     if (window) ShowWindow(window, IsZoomed(window) ? SW_RESTORE : SW_MAXIMIZE);
 }
-void vein_win_close(void) { if (window) PostMessageW(window, WM_CLOSE, 0, 0); }
-bool vein_win_hover_cleared(void) {
+void redline_win_close(void) { if (window) PostMessageW(window, WM_CLOSE, 0, 0); }
+bool redline_win_hover_cleared(void) {
     if (!hover_cleared) return false;
     hover_cleared = false;
     return true;
 }
 #include <stdint.h>
 
-void vein_local_hhmm(uint8_t *out) {
+void redline_local_hhmm(uint8_t *out) {
     SYSTEMTIME st;
     GetLocalTime(&st);
     out[0] = '0' + st.wHour / 10; out[1] = '0' + st.wHour % 10;
@@ -144,7 +144,7 @@ void vein_local_hhmm(uint8_t *out) {
     out[3] = '0' + st.wMinute / 10; out[4] = '0' + st.wMinute % 10;
 }
 
-void vein_local_ymd(uint8_t *out) {
+void redline_local_ymd(uint8_t *out) {
     SYSTEMTIME st;
     GetLocalTime(&st);
     out[0] = '0' + (st.wYear / 1000) % 10;

@@ -1,4 +1,4 @@
-namespace vein.layout
+namespace redline.layout
 
 test "empty workspace and final pane" {
     let w = WorkspaceLayout.new()

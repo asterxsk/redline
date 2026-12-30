@@ -1,8 +1,8 @@
-namespace vein.app
+namespace redline.app
 
 test "workspace raw shortcuts create navigate sync maximize zoom and close" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         let ok = verify_workspace(mut a)
         close(move a)
         assert ok
@@ -11,7 +11,7 @@ test "workspace raw shortcuts create navigate sync maximize zoom and close" {
 
 test "raw find, blocks, smart and rectangular copy and clear" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         let ok = verify_content(mut a)
         close(move a)
         assert ok
@@ -20,10 +20,10 @@ test "raw find, blocks, smart and rectangular copy and clear" {
 
 test "synchronized input encodes independently and ctrl c interrupts without selection" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         key(mut a,'d',3)
         key(mut a,'i',5)
-        vein.session.feed(mut a.sessions[0],"\x1b[?2004h",1)
+        redline.session.feed(mut a.sessions[0],"\x1b[?2004h",1)
         paste(mut a,"abc")
         key(mut a,'c',1)
         assert (a.sessions[0].captured.to_str() ?? "") == "\x1b[200~abc\x1b[201~\x03"
@@ -34,10 +34,10 @@ test "synchronized input encodes independently and ctrl c interrupts without sel
 
 test "mouse reporting bypass, triple click, hyperlinks and copy on select" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let cfg = vein.config.VeinConfig {}
+        let cfg = redline.config.RedlineConfig {}
         cfg.terminal.copy_on_select = true
-        let a = new(cfg,vein.config.CliArgs {},false,0)
-        vein.session.feed(mut a.sessions[0],"\x1b]8;;https://example.com\x07hello\x1b]8;;\x07 world\x1b[?1000h\x1b[?1006h",1)
+        let a = new(cfg,redline.config.CliArgs {},false,0)
+        redline.session.feed(mut a.sessions[0],"\x1b]8;;https://example.com\x07hello\x1b]8;;\x07 world\x1b[?1000h\x1b[?1006h",1)
         mouse(mut a,ui.engine.EV_DOWN,10,46,0,1000000000)
         mouse(mut a,ui.engine.EV_UP,10,46,0,1001000000)
         assert !a.sessions[0].captured.is_empty()
@@ -57,7 +57,7 @@ test "mouse reporting bypass, triple click, hyperlinks and copy on select" {
 
 test "focus on click and hover, selected tab close and new button" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         key(mut a,'d',3)
         mouse(mut a,ui.engine.EV_MOVE,10,45,0,1)
         assert active(a)==1
@@ -77,8 +77,8 @@ test "focus on click and hover, selected tab close and new button" {
 
 test "ctrl up scopes find to the selected block and escape clears the scope on reopen" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
-        vein.session.feed(mut a.sessions[0],"hit\r\n\x1b]133;A\x07\x1b]133;B\x07echo\r\n\x1b]133;C\x07hit\r\n\x1b]133;D;0\x07",1)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
+        redline.session.feed(mut a.sessions[0],"hit\r\n\x1b]133;A\x07\x1b]133;B\x07echo\r\n\x1b]133;C\x07hit\r\n\x1b]133;D;0\x07",1)
         key(mut a,63232,1)
         key(mut a,'f',3)
         assert a.sessions[0].find.block_range is .Some(_)
@@ -97,8 +97,8 @@ test "ctrl up scopes find to the selected block and escape clears the scope on r
 
 test "find paste editing and arrows navigate older then newer" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
-        vein.session.feed(mut a.sessions[0],"hit\r\nhit\r\nhit",1)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
+        redline.session.feed(mut a.sessions[0],"hit\r\nhit\r\nhit",1)
         key(mut a,'f',3)
         key(mut a,'v',1)
         assert a.paste_requested
@@ -123,8 +123,8 @@ test "find paste editing and arrows navigate older then newer" {
 
 test "shift drag bypasses SGR mouse reporting" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
-        vein.session.feed(mut a.sessions[0],"hello world\x1b[?1002h\x1b[?1006h",1)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
+        redline.session.feed(mut a.sessions[0],"hello world\x1b[?1002h\x1b[?1006h",1)
         mouse(mut a,ui.engine.EV_DOWN,10,46,0,1000000000)
         mouse(mut a,ui.engine.EV_UP,10,46,0,1010000000)
         assert (a.sessions[0].captured.to_str() ?? "").contains("\x1b[<")
@@ -141,10 +141,10 @@ test "shift drag bypasses SGR mouse reporting" {
 
 test "double click copies immediately and survives release for ctrl c" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let cfg = vein.config.VeinConfig {}
+        let cfg = redline.config.RedlineConfig {}
         cfg.terminal.copy_on_select = true
-        let a = new(cfg,vein.config.CliArgs {},false,0)
-        vein.session.feed(mut a.sessions[0],"hello world",1)
+        let a = new(cfg,redline.config.CliArgs {},false,0)
+        redline.session.feed(mut a.sessions[0],"hello world",1)
         key(mut a,'c',1)
         assert (a.sessions[0].captured.to_str() ?? "") == "\x03"
         a.sessions[0].captured.clear()
@@ -164,13 +164,13 @@ test "double click copies immediately and survives release for ctrl c" {
 
 test "host controls and Kitty disambiguation reach the PTY" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         key(mut a,'l',1)
         key(mut a,'d',1)
         key(mut a,'r',1)
         assert a.sessions[0].captured.view_of() == [12u8,4u8,18u8]
         a.sessions[0].captured.clear()
-        vein.session.feed(mut a.sessions[0],"\x1b[>1u\x1b[?u",1)
+        redline.session.feed(mut a.sessions[0],"\x1b[>1u\x1b[?u",1)
         assert a.sessions[0].pane.term.kitty_flags().disambiguate()
         assert (a.sessions[0].captured.to_str() ?? "") == "\x1b[?1u"
         a.sessions[0].captured.clear()
@@ -184,10 +184,10 @@ test "host controls and Kitty disambiguation reach the PTY" {
 
 test "shift navigation scrolls by a full viewport or to the endpoints" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         let lines = ""
         for i in 0..100 { lines.push("line$i\r\n") }
-        vein.session.feed(mut a.sessions[0],lines,1)
+        redline.session.feed(mut a.sessions[0],lines,1)
         let history = a.sessions[0].pane.term.scrollback_len()
         let rows = a.sessions[0].pane.term.rows()
         assert history > rows
@@ -205,8 +205,8 @@ test "shift navigation scrolls by a full viewport or to the endpoints" {
 
 test "ctrl clicks dispatch URLs and file paths to desktop host" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc, ui.desktop.Host.Memory } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
-        vein.session.feed(mut a.sessions[0],"https://example.com\r\nC:/Apps/test.rs",1)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
+        redline.session.feed(mut a.sessions[0],"https://example.com\r\nC:/Apps/test.rs",1)
         mouse(mut a,ui.engine.EV_DOWN,22,56,1,1000000000)
         open_links(mut a)
         mouse(mut a,ui.engine.EV_UP,22,56,1,1010000000)
@@ -224,23 +224,23 @@ test "ctrl clicks dispatch URLs and file paths to desktop host" {
 
 test "theme override reaches sessions and Find floats in narrow panes" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.parse_cli_args(["--theme","light"]),false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.parse_cli_args(["--theme","light"]),false,0)
         assert a.config.appearance.theme == .Light
-        vein.session.feed(mut a.sessions[0],"VEIN VEIN",0)
+        redline.session.feed(mut a.sessions[0],"REDLINE REDLINE",0)
         for width in [100.0f32,140.0f32,180.0f32,240.0f32,300.0f32,400.0f32] {
             a.width = width
             a.dirty = true
             update(mut a,1)
             let height = a.sessions[0].height
             key(mut a,'f',3)
-            paste(mut a,"VEIN")
+            paste(mut a,"REDLINE")
             update(mut a,2)
             let f = find_frame(width,height)
             assert f.h == 38.0 && f.x+f.w <= width
             let offset = 0.0f32
             assert a.sessions[0].height == height-offset
             assert strip(1) == offset
-            assert a.sessions[0].pane.term.row_text(0).contains("VEIN")
+            assert a.sessions[0].pane.term.row_text(0).contains("REDLINE")
             let p = find_layout(f.w)
             assert p.field_end > p.text_x && p.field_end < p.exit
             assert p.row+27.0 <= f.h
@@ -268,12 +268,12 @@ test "theme override reaches sessions and Find floats in narrow panes" {
 
 test "twelve tabs share overflow and badge bounds with pointer selection and close" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         a.width = 640.0
         for i in 1..12 { key(mut a,'t',3) }
         key(mut a,'=',1)
         for i in 0..12 {
-            vein.layout.select_tab(mut a.layout,i)
+            redline.layout.select_tab(mut a.layout,i)
             a.layout.tabs[i].sync_inputs = true
             a.layout.tabs[i].maximized_pane = .Some(active(a))
             let p = tab_strip(a)
@@ -300,13 +300,13 @@ test "twelve tabs share overflow and badge bounds with pointer selection and clo
 
 test "Kitty event releases and report-all printable keys" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
-        vein.session.feed(mut a.sessions[0],"\x1b[>3u",1)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
+        redline.session.feed(mut a.sessions[0],"\x1b[>3u",1)
         key(mut a,'i',1)
         host(mut a,ui.engine.HostEvent { kind: ui.engine.EV_KEY_UP,a: 'i',b: 0,mods: 1,t_ns: 100000001 },"")
         assert (a.sessions[0].captured.to_str() ?? "") == "\x1b[105;5u\x1b[105;5:3u"
         a.sessions[0].captured.clear()
-        vein.session.feed(mut a.sessions[0],"\x1b[>9u",2)
+        redline.session.feed(mut a.sessions[0],"\x1b[>9u",2)
         key(mut a,'a',0)
         host(mut a,ui.engine.HostEvent { kind: ui.engine.EV_TEXT,a: 0,b: 'a',mods: 0,t_ns: 100000002 },"")
         assert (a.sessions[0].captured.to_str() ?? "") == "\x1b[97u"
@@ -316,10 +316,10 @@ test "Kitty event releases and report-all printable keys" {
 
 test "interactive alternate screen cursor mouse selection and primary restoration" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
-        vein.session.feed(mut a.sessions[0],"primary\r\nsecond",1)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
+        redline.session.feed(mut a.sessions[0],"primary\r\nsecond",1)
         let original = a.sessions[0].pane.term.clone()
-        vein.session.feed(mut a.sessions[0],"\x1b[?1049h\x1b[?1h\x1b[?1000;1006h\x1b[H┌─┐\r\n│ │\r\n└─┘",2)
+        redline.session.feed(mut a.sessions[0],"\x1b[?1049h\x1b[?1h\x1b[?1000;1006h\x1b[H┌─┐\r\n│ │\r\n└─┘",2)
         assert a.sessions[0].pane.term.is_alt_screen()
         assert a.sessions[0].pane.term.row_text(0).trim() == "┌─┐"
         key(mut a,63232,0)
@@ -339,7 +339,7 @@ test "interactive alternate screen cursor mouse selection and primary restoratio
         mouse(mut a,ui.engine.EV_MOVE,29,46,2,2001000000)
         mouse(mut a,ui.engine.EV_UP,29,46,2,2002000000)
         assert a.sessions[0].captured.is_empty() && a.sessions[0].pane.selection is .Some(_)
-        vein.session.feed(mut a.sessions[0],"\x1b[?1000;1006l\x1b[?1l\x1b[?1049l",3)
+        redline.session.feed(mut a.sessions[0],"\x1b[?1000;1006l\x1b[?1l\x1b[?1049l",3)
         assert !a.sessions[0].pane.term.is_alt_screen()
         for row in 0..original.rows() { assert a.sessions[0].pane.term.row_text(row) == original.row_text(row) }
         close(move a)
@@ -348,7 +348,7 @@ test "interactive alternate screen cursor mouse selection and primary restoratio
 
 test "find supports ctrl+a select-all, ctrl+c copy, and grapheme-aware backspace" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         key(mut a,'f',3)
         host(mut a,ui.engine.HostEvent { kind: ui.engine.EV_COMMIT,a:0,b:0,mods:0,t_ns:1 },"a\u{0065}\u{0301}\u{2764}\u{FE0F}\u{1F469}\u{200D}\u{1F4BB}")
         assert a.sessions[0].find.query == "ae\u{0301}\u{2764}\u{FE0F}\u{1F469}\u{200D}\u{1F4BB}"
@@ -374,7 +374,7 @@ test "find supports ctrl+a select-all, ctrl+c copy, and grapheme-aware backspace
 
 test "dragging split divider resizes panes and keeps URL hover active" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         a.width = 1000.0
         a.height = 534.0
         key(mut a,'d',3)
@@ -387,12 +387,12 @@ test "dragging split divider resizes panes and keeps URL hover active" {
         assert a.dragging_split is .None
         let after = rects(a)
         assert after[0].w > 329.0 && after[0].w < 331.0
-        vein.layout.navigate_pane(mut a.layout,.Left)
+        redline.layout.navigate_pane(mut a.layout,.Left)
         assert active(a) == 1
-        vein.layout.navigate_pane(mut a.layout,.Right)
+        redline.layout.navigate_pane(mut a.layout,.Right)
         assert active(a) == 2
 
-        vein.session.feed(mut a.sessions[0],"https://example.com",4)
+        redline.session.feed(mut a.sessions[0],"https://example.com",4)
         mouse(mut a,ui.engine.EV_MOVE,24,86,0,5)
         assert a.sessions[0].pane.hover is .Some(_)
         close(move a)
@@ -401,7 +401,7 @@ test "dragging split divider resizes panes and keeps URL hover active" {
 
 test "find supports left, right, home, end, mid-insert, delete, ctrl+x, and narrow regex err" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         key(mut a,'f',3)
         host(mut a,ui.engine.HostEvent { kind: ui.engine.EV_COMMIT,a:0,b:0,mods:0,t_ns:1 },"ad")
         key(mut a,63234,0)
@@ -423,14 +423,14 @@ test "find supports left, right, home, end, mid-insert, delete, ctrl+x, and narr
         key(mut a,'r',4)
         host(mut a,ui.engine.HostEvent { kind: ui.engine.EV_COMMIT,a:0,b:0,mods:0,t_ns:3 },"[")
         assert a.sessions[0].find.regex_error is .Some(_)
-        assert vein.find.status_label_for_width(a.sessions[0].find,180.0) == "Err"
+        assert redline.find.status_label_for_width(a.sessions[0].find,180.0) == "Err"
         close(move a)
     }
 }
 
 test "split divider hover tracks +/-4px tolerance and clears off divider" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         a.width = 1000.0
         a.height = 534.0
         key(mut a,'d',3)
@@ -448,9 +448,9 @@ test "split divider hover tracks +/-4px tolerance and clears off divider" {
 
 test "relative path hover triggers pointer cursor and ctrl+click resolves against pane cwd" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc, ui.desktop.Host.Memory } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
-        a.sessions[0].cwd = "D:\\Apps\\vein\\vein-blood"
-        vein.session.feed(mut a.sessions[0],"open src/main.blood:42\r\n./app.blood\r\n../README.md",1)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
+        a.sessions[0].cwd = "D:\\Apps\\redline\\redline-blood"
+        redline.session.feed(mut a.sessions[0],"open src/main.blood:42\r\n./app.blood\r\n../README.md",1)
         mouse(mut a,ui.engine.EV_MOVE,60,56,0,10)
         assert desired_cursor(a) == .Pointer
         mouse(mut a,ui.engine.EV_DOWN,60,56,1,20)
@@ -462,7 +462,7 @@ test "relative path hover triggers pointer cursor and ctrl+click resolves agains
         assert desired_cursor(a) == .Pointer
         if a.sessions[0].custom_hover is .Some(hl) {
             assert hl.row == 1 && hl.start_col == 0 && hl.end_col == 11
-            assert hl.resolved_target == "D:\\Apps\\vein\\vein-blood\\app.blood"
+            assert hl.resolved_target == "D:\\Apps\\redline\\redline-blood\\app.blood"
         }
         mouse(mut a,ui.engine.EV_DOWN,24,72,1,40)
         open_links(mut a)
@@ -472,9 +472,9 @@ test "relative path hover triggers pointer cursor and ctrl+click resolves agains
         mouse(mut a,ui.engine.EV_UP,24,88,1,55)
         let files = ui.desktop.MemoryDesktopCtrl.revealed_files()
         assert files.len() == 3
-        assert files[0] == "D:\\Apps\\vein\\vein-blood\\src\\main.blood"
-        assert files[1] == "D:\\Apps\\vein\\vein-blood\\app.blood"
-        assert files[2] == "D:\\Apps\\vein\\README.md"
+        assert files[0] == "D:\\Apps\\redline\\redline-blood\\src\\main.blood"
+        assert files[1] == "D:\\Apps\\redline\\redline-blood\\app.blood"
+        assert files[2] == "D:\\Apps\\redline\\README.md"
         // Moving off link clears custom hover and reverts cursor to Text.
         mouse(mut a,ui.engine.EV_MOVE,400,72,0,60)
         assert a.sessions[0].custom_hover is .None
@@ -482,7 +482,7 @@ test "relative path hover triggers pointer cursor and ctrl+click resolves agains
         // Output clears custom hover.
         mouse(mut a,ui.engine.EV_MOVE,24,72,0,70)
         assert a.sessions[0].custom_hover is .Some(_)
-        vein.session.feed(mut a.sessions[0],"!",75)
+        redline.session.feed(mut a.sessions[0],"!",75)
         assert a.sessions[0].custom_hover is .None
         close(move a)
     }
@@ -490,35 +490,35 @@ test "relative path hover triggers pointer cursor and ctrl+click resolves agains
 
 test "window_title tracks OSC title and divider_hover differs from split_border" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
-        assert window_title(a) == "Vein"
-        vein.session.feed(mut a.sessions[0],"\x1b]2;Build Log\x07",1)
-        assert window_title(a) == "Build Log — Vein"
-        assert vein.theme.VeinTheme.for_kind(.Dark).divider_hover != vein.theme.VeinTheme.for_kind(.Dark).split_border
-        assert vein.theme.VeinTheme.for_kind(.Light).divider_hover != vein.theme.VeinTheme.for_kind(.Light).split_border
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
+        assert window_title(a) == "Redline"
+        redline.session.feed(mut a.sessions[0],"\x1b]2;Build Log\x07",1)
+        assert window_title(a) == "Build Log — Redline"
+        assert redline.theme.RedlineTheme.for_kind(.Dark).divider_hover != redline.theme.RedlineTheme.for_kind(.Dark).split_border
+        assert redline.theme.RedlineTheme.for_kind(.Light).divider_hover != redline.theme.RedlineTheme.for_kind(.Light).split_border
         close(move a)
     }
 }
 
 test "cli --theme override does not overwrite saved theme when zoom persists font_size" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let tmp = std.r#test.TempDir.with_prefix("vein-theme")?
+        let tmp = std.r#test.TempDir.with_prefix("redline-theme")?
         defer { tmp.close_quiet() }
         let root = tmp.path()
-        let path = if std.os.target_os() == 2u8 { "$root\\vein\\config\\settings.toml" } else { "$root/vein/config/settings.toml" }
-        let base = vein.config.VeinConfig {}
+        let path = if std.os.target_os() == 2u8 { "$root\\redline\\config\\settings.toml" } else { "$root/redline/config/settings.toml" }
+        let base = redline.config.RedlineConfig {}
         base.appearance.theme = .Dark
         base.appearance.font_size = 13.0
-        assert vein.config.save_at(path, base)
-        let loaded = vein.config.load_or_create_at(path)
-        let cli = vein.config.parse_cli_args(["--theme=light"])
+        assert redline.config.save_at(path, base)
+        let loaded = redline.config.load_or_create_at(path)
+        let cli = redline.config.parse_cli_args(["--theme=light"])
         let a = new(loaded, cli, false, 0)
         a.config_path = .Some(path.clone())
         assert a.config.appearance.theme == .Light
         key(mut a, '=', 1)
         assert a.config_dirty && a.font_size == 14.0
         assert persist_config(mut a)
-        let after = vein.config.load_or_create_at(path)
+        let after = redline.config.load_or_create_at(path)
         assert after.appearance.theme == .Dark
         assert after.appearance.font_size == 14.0
         close(move a)
@@ -527,7 +527,7 @@ test "cli --theme override does not overwrite saved theme when zoom persists fon
 
 test "find supports shift partial selection, ctrl+shift+c, ctrl+x, click caret, and double-click select-all" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         key(mut a, 'f', 3)
         host(mut a, ui.engine.HostEvent { kind: ui.engine.EV_COMMIT, a: 0, b: 0, mods: 0, t_ns: 1 }, "abcdef")
         // Click near index 2 (15 + 2 * 7.2 = 29.4)
@@ -535,19 +535,19 @@ test "find supports shift partial selection, ctrl+shift+c, ctrl+x, click caret, 
         assert a.sessions[0].find.cursor == 2
         // Double-click inside Find input selects all
         mouse(mut a, ui.engine.EV_DOWN, find_frame(a.width,a.height-68.0).x.to_i32()+30, 55, 0, 200000000)
-        assert vein.find.selection_range(a.sessions[0].find) == .Some((0, 6))
+        assert redline.find.selection_range(a.sessions[0].find) == .Some((0, 6))
         // Collapse to start and select 3 chars with Shift+Right
         key(mut a, 63273, 0)
         key(mut a, 63235, 2)
         key(mut a, 63235, 2)
         key(mut a, 63235, 2)
-        assert vein.find.selected_text(a.sessions[0].find) == "abc"
+        assert redline.find.selected_text(a.sessions[0].find) == "abc"
         // Ctrl+Shift+C copies selection
         key(mut a, 'c', 3)
         assert a.sessions[0].clipboard == .Some("abc")
         // Shift+Left shrinks selection to "ab" and Ctrl+X cuts it
         key(mut a, 63234, 2)
-        assert vein.find.selected_text(a.sessions[0].find) == "ab"
+        assert redline.find.selected_text(a.sessions[0].find) == "ab"
         key(mut a, 'x', 1)
         assert a.sessions[0].clipboard == .Some("ab")
         assert a.sessions[0].find.query == "cdef"
@@ -561,8 +561,8 @@ test "find supports shift partial selection, ctrl+shift+c, ctrl+x, click caret, 
 
 test "scrolled viewport pointer reads historical lines for smart select, ctrl+click, and hover" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc, ui.desktop.Host.Memory } {
-        let a = new(vein.config.VeinConfig {}, vein.config.CliArgs {}, false, 0)
-        a.sessions[0].cwd = "D:\\Apps\\vein\\vein-blood"
+        let a = new(redline.config.RedlineConfig {}, redline.config.CliArgs {}, false, 0)
+        a.sessions[0].cwd = "D:\\Apps\\redline\\redline-blood"
         let rows = a.sessions[0].pane.term.rows()
         let lines = ""
         lines.push("HISTORICAL_TOKEN ./hist_file.blood https://hist.example.com\r\n")
@@ -570,7 +570,7 @@ test "scrolled viewport pointer reads historical lines for smart select, ctrl+cl
         for i in 0..(rows + 5) {
             lines.push("LIVE_BOTTOM_TOKEN ./live_file.blood https://live.example.com\r\n")
         }
-        vein.session.feed(mut a.sessions[0], lines, 1)
+        redline.session.feed(mut a.sessions[0], lines, 1)
         scroll(mut a.sessions[0], .Top)
         assert a.sessions[0].pane.term.viewport_offset() > 0
 
@@ -594,7 +594,7 @@ test "scrolled viewport pointer reads historical lines for smart select, ctrl+cl
         if a.sessions[0].custom_hover is .Some(hl) {
             assert hl.row == 0
             assert hl.target == "./hist_file.blood"
-            assert hl.resolved_target == "D:\\Apps\\vein\\vein-blood\\hist_file.blood"
+            assert hl.resolved_target == "D:\\Apps\\redline\\redline-blood\\hist_file.blood"
         }
 
         // Ctrl+Click plain URL on scrolled-back row 0 opens historical URL.
@@ -615,14 +615,14 @@ test "scrolled viewport pointer reads historical lines for smart select, ctrl+cl
 
 test "alt screen scopes find to active screen rows and restores primary search on exit" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {}, vein.config.CliArgs {}, false, 0)
+        let a = new(redline.config.RedlineConfig {}, redline.config.CliArgs {}, false, 0)
         let rows = a.sessions[0].pane.term.rows()
         let filler = "PRIMARY_ONLY_TOKEN\r\n"
         for i in 0..(rows + 4) { filler.push("scroll$i\r\n") }
-        vein.session.feed(mut a.sessions[0], filler, 1)
+        redline.session.feed(mut a.sessions[0], filler, 1)
         assert a.sessions[0].pane.term.scrollback_len() > 0
 
-        vein.session.feed(mut a.sessions[0], "\x1b[?1049h\x1b[2J\x1b[H\r\n\r\nALT_ONLY_TOKEN", 2)
+        redline.session.feed(mut a.sessions[0], "\x1b[?1049h\x1b[2J\x1b[H\r\n\r\nALT_ONLY_TOKEN", 2)
         assert a.sessions[0].pane.term.is_alt_screen()
 
         key(mut a, 'f', 3)
@@ -634,7 +634,7 @@ test "alt screen scopes find to active screen rows and restores primary search o
         assert a.sessions[0].find.matches.len() == 1
         assert a.sessions[0].find.matches[0].abs_row == 2
 
-        vein.session.feed(mut a.sessions[0], "\x1b[?1049l", 3)
+        redline.session.feed(mut a.sessions[0], "\x1b[?1049l", 3)
         assert !a.sessions[0].pane.term.is_alt_screen()
         key(mut a, 'a', 1)
         paste(mut a, "PRIMARY_ONLY_TOKEN")
@@ -646,7 +646,7 @@ test "alt screen scopes find to active screen rows and restores primary search o
 
 test "find supports ctrl word jumps and mouse drag selection with ctrl+c copy" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {}, vein.config.CliArgs {}, false, 0)
+        let a = new(redline.config.RedlineConfig {}, redline.config.CliArgs {}, false, 0)
         key(mut a, 'f', 3)
         host(mut a, ui.engine.HostEvent { kind: ui.engine.EV_COMMIT, a: 0, b: 0, mods: 0, t_ns: 1 }, "alpha beta gamma")
         // Ctrl+Left jumps to start of "gamma" (index 11)
@@ -654,18 +654,18 @@ test "find supports ctrl word jumps and mouse drag selection with ctrl+c copy" {
         assert a.sessions[0].find.cursor == 11
         // Shift+Left selects "beta " (6..11)
         for _ in 0..5 { key(mut a, 63234, 2) }
-        assert vein.find.selected_text(a.sessions[0].find) == "beta "
+        assert redline.find.selected_text(a.sessions[0].find) == "beta "
         // Ctrl+C copies selection
         key(mut a, 'c', 1)
         assert a.sessions[0].clipboard == .Some("beta ")
         // Shift+Right shrinks selection from left by one char (7..11)
         key(mut a, 63235, 2)
-        assert a.sessions[0].find.cursor == 7 && vein.find.selected_text(a.sessions[0].find) == "eta "
+        assert a.sessions[0].find.cursor == 7 && redline.find.selected_text(a.sessions[0].find) == "eta "
         // Ctrl+Right without shift jumps to end of "beta" (10), then past "gamma" (16)
         key(mut a, 63235, 1)
-        assert a.sessions[0].find.cursor == 10 && vein.find.selection_range(a.sessions[0].find) is .None
+        assert a.sessions[0].find.cursor == 10 && redline.find.selection_range(a.sessions[0].find) is .None
         key(mut a, 63235, 1)
-        assert a.sessions[0].find.cursor == 16 && vein.find.selection_range(a.sessions[0].find) is .None
+        assert a.sessions[0].find.cursor == 16 && redline.find.selection_range(a.sessions[0].find) is .None
 
         // Mouse drag inside Find input selects "alpha" (0..5), copy with Ctrl+C
         // x = 15 + col * 7.2 -> col 0 is ~15, col 5 is ~51
@@ -674,7 +674,7 @@ test "find supports ctrl word jumps and mouse drag selection with ctrl+c copy" {
         mouse(mut a, ui.engine.EV_MOVE, find_frame(a.width,a.height-68.0).x.to_i32()+51, 55, 0, 120000000)
         mouse(mut a, ui.engine.EV_UP, find_frame(a.width,a.height-68.0).x.to_i32()+51, 55, 0, 140000000)
         assert !a.find_dragging
-        assert vein.find.selected_text(a.sessions[0].find) == "alpha"
+        assert redline.find.selected_text(a.sessions[0].find) == "alpha"
         key(mut a, 'c', 1)
         assert a.sessions[0].clipboard == .Some("alpha")
         close(move a)
@@ -683,22 +683,22 @@ test "find supports ctrl word jumps and mouse drag selection with ctrl+c copy" {
 
 test "window resize persists clamped dimensions to settings.toml without clobbering saved theme" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let tmp = std.r#test.TempDir.with_prefix("vein-resize")?
+        let tmp = std.r#test.TempDir.with_prefix("redline-resize")?
         defer { tmp.close_quiet() }
         let root = tmp.path()
-        let path = if std.os.target_os() == 2u8 { "$root\\vein\\config\\settings.toml" } else { "$root/vein/config/settings.toml" }
-        let base = vein.config.VeinConfig {}
+        let path = if std.os.target_os() == 2u8 { "$root\\redline\\config\\settings.toml" } else { "$root/redline/config/settings.toml" }
+        let base = redline.config.RedlineConfig {}
         base.appearance.theme = .Dark
-        assert vein.config.save_at(path, base)
-        let loaded = vein.config.load_or_create_at(path)
-        let cli = vein.config.parse_cli_args(["--theme=light"])
+        assert redline.config.save_at(path, base)
+        let loaded = redline.config.load_or_create_at(path)
+        let cli = redline.config.parse_cli_args(["--theme=light"])
         let a = new(loaded, cli, false, 0)
         a.config_path = .Some(path.clone())
 
         host(mut a, ui.engine.HostEvent { kind: ui.engine.EV_RESIZE, mods: 0, a: 1024 * 16, b: 640 * 16, t_ns: 100000000 }, "")
         assert a.config_dirty
         assert persist_config(mut a)
-        let saved = vein.config.load_or_create_at(path)
+        let saved = redline.config.load_or_create_at(path)
         assert saved.window.width == 1024.0
         assert saved.window.height == 640.0
         assert saved.appearance.theme == .Dark
@@ -706,12 +706,12 @@ test "window resize persists clamped dimensions to settings.toml without clobber
         // Extreme dimensions clamp to 320..=7680 and 240..=4320
         host(mut a, ui.engine.HostEvent { kind: ui.engine.EV_RESIZE, mods: 0, a: 100 * 16, b: 100 * 16, t_ns: 200000000 }, "")
         assert persist_config(mut a)
-        let low = vein.config.load_or_create_at(path)
+        let low = redline.config.load_or_create_at(path)
         assert low.window.width == 320.0 && low.window.height == 240.0
 
         host(mut a, ui.engine.HostEvent { kind: ui.engine.EV_RESIZE, mods: 0, a: 9000 * 16, b: 5000 * 16, t_ns: 300000000 }, "")
         assert persist_config(mut a)
-        let high = vein.config.load_or_create_at(path)
+        let high = redline.config.load_or_create_at(path)
         assert high.window.width == 7680.0 && high.window.height == 4320.0
         close(move a)
     }
@@ -719,20 +719,20 @@ test "window resize persists clamped dimensions to settings.toml without clobber
 
 test "window_title cleans raw Windows executable paths and preserves explicit titles" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {}, vein.config.CliArgs {}, false, 0)
-        vein.session.feed(mut a.sessions[0], "\x1b]2;C:\\Program Files\\WindowsApps\\Microsoft.PowerShell\\pwsh.exe\x07", 1)
-        assert window_title(a) == "pwsh.exe — Vein"
-        a.sessions[0].cwd = "D:\\Apps\\projects\\vein\\vein-blood"
-        assert window_title(a) == "vein-blood — Vein"
-        vein.session.feed(mut a.sessions[0], "\x1b]2;vim main.rs\x07", 2)
-        assert window_title(a) == "vim main.rs — Vein"
+        let a = new(redline.config.RedlineConfig {}, redline.config.CliArgs {}, false, 0)
+        redline.session.feed(mut a.sessions[0], "\x1b]2;C:\\Program Files\\WindowsApps\\Microsoft.PowerShell\\pwsh.exe\x07", 1)
+        assert window_title(a) == "pwsh.exe — Redline"
+        a.sessions[0].cwd = "D:\\Apps\\projects\\redline\\redline-blood"
+        assert window_title(a) == "redline-blood — Redline"
+        redline.session.feed(mut a.sessions[0], "\x1b]2;vim main.rs\x07", 2)
+        assert window_title(a) == "vim main.rs — Redline"
         close(move a)
     }
 }
 
 test "find ignores ctrl+alt+v, ctrl+backspace deletes one word left, and fractional zoom clamps exactly" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {}, vein.config.CliArgs {}, false, 0)
+        let a = new(redline.config.RedlineConfig {}, redline.config.CliArgs {}, false, 0)
         a.font_size = 71.5
         dispatch(mut a, .ZoomIn, 1)
         assert a.font_size == 72.0
@@ -762,8 +762,8 @@ test "find ignores ctrl+alt+v, ctrl+backspace deletes one word left, and fractio
 
 test "find guards alt+c and alt+r modifiers, prefills from single-line selection, and supports ctrl+z undo" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {}, vein.config.CliArgs {}, false, 0)
-        vein.session.feed(mut a.sessions[0], "NEEDLE line1\r\nNEEDLE line2\r\nother", 1)
+        let a = new(redline.config.RedlineConfig {}, redline.config.CliArgs {}, false, 0)
+        redline.session.feed(mut a.sessions[0], "NEEDLE line1\r\nNEEDLE line2\r\nother", 1)
         // Double-click "NEEDLE" to select it, then open Find -> prefills & selects all & searches immediately.
         mouse(mut a, ui.engine.EV_DOWN, 20, 46, 0, 100000000)
         mouse(mut a, ui.engine.EV_UP, 20, 46, 0, 110000000)
@@ -821,7 +821,7 @@ test "find guards alt+c and alt+r modifiers, prefills from single-line selection
 
 test "split pane resize width matches rendered pw minus 1px divider" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {}, vein.config.CliArgs {}, false, 0)
+        let a = new(redline.config.RedlineConfig {}, redline.config.CliArgs {}, false, 0)
         a.width = 1000.0
         a.height = 534.0
         key(mut a, 'd', 3)
@@ -836,7 +836,7 @@ test "split pane resize width matches rendered pw minus 1px divider" {
 
 test "find handles ctrl+delete word right, ignores ctrl+alt+u, and scrolls clicks on long queries" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {}, vein.config.CliArgs {}, false, 0)
+        let a = new(redline.config.RedlineConfig {}, redline.config.CliArgs {}, false, 0)
         a.width = 220.0
         a.cell_w_ratio = 0.60
         key(mut a, 'f', 3)
@@ -861,7 +861,7 @@ test "find handles ctrl+delete word right, ignores ctrl+alt+u, and scrolls click
         let p = find_layout(f.w)
         let text_w = p.field_end - FIND_TEXT_X - 8.0
         let cell_adv = 12.0 * a.cell_w_ratio
-        let view = vein.find.find_view_window(a.sessions[0].find.query, vein.find.cursor_byte(a.sessions[0].find), text_w, cell_adv)
+        let view = redline.find.find_view_window(a.sessions[0].find.query, redline.find.cursor_byte(a.sessions[0].find), text_w, cell_adv)
         assert view.1 > 0
         // Clicking at x=FIND_TEXT_X should land on grapheme index == view.1 (not 0!).
         mouse(mut a, ui.engine.EV_DOWN, f.x.to_i32()+FIND_TEXT_X.to_i32(), 55, 0, 100000000)
@@ -873,13 +873,13 @@ test "find handles ctrl+delete word right, ignores ctrl+alt+u, and scrolls click
 
 test "unmarked shell Enter fallback ignores alt-screen panes including under sync" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {}, vein.config.CliArgs {}, false, 0)
+        let a = new(redline.config.RedlineConfig {}, redline.config.CliArgs {}, false, 0)
         dispatch(mut a, .SplitRight, 1)
         dispatch(mut a, .ToggleSyncInputs, 2)
         // Pane 0 enters alternate screen (unmarked shell like cmd.exe running a TUI); Pane 1 stays on primary screen.
-        vein.session.feed(mut a.sessions[0], "cmd1\r\n", 3)
-        vein.blocks.on_enter_fallback(mut a.sessions[0].blocks, 0)
-        vein.session.feed(mut a.sessions[0], "\x1b[?1049hTUI", 4)
+        redline.session.feed(mut a.sessions[0], "cmd1\r\n", 3)
+        redline.blocks.on_enter_fallback(mut a.sessions[0].blocks, 0)
+        redline.session.feed(mut a.sessions[0], "\x1b[?1049hTUI", 4)
         let before_alt = a.sessions[0].blocks.blocks.len()
         let before_prim = a.sessions[1].blocks.blocks.len()
         // Press Enter twice while synchronized: must NOT record fallback blocks on alt-screen pane 0,
@@ -888,7 +888,7 @@ test "unmarked shell Enter fallback ignores alt-screen panes including under syn
         key(mut a, 13, 0)
         assert a.sessions[0].blocks.blocks.len() == before_alt
         assert a.sessions[1].blocks.blocks.len() > before_prim
-        vein.session.feed(mut a.sessions[0], "\x1b[?1049l", 5)
+        redline.session.feed(mut a.sessions[0], "\x1b[?1049l", 5)
         assert a.sessions[0].blocks.blocks.len() == before_alt
         close(move a)
     }
@@ -896,7 +896,7 @@ test "unmarked shell Enter fallback ignores alt-screen panes including under syn
 
 test "extreme narrow and short panes preserve Find query field, caret, and terminal viewport" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {}, vein.config.CliArgs {}, false, 0)
+        let a = new(redline.config.RedlineConfig {}, redline.config.CliArgs {}, false, 0)
         a.width = 47.0
         a.height = 94.0
         update(mut a, 1)
@@ -921,23 +921,23 @@ test "extreme narrow and short panes preserve Find query field, caret, and termi
 
 test "OSC 0 and OSC 2 preserve explicit backslash titles while cleaning shell exe paths" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {}, vein.config.CliArgs {}, false, 0)
+        let a = new(redline.config.RedlineConfig {}, redline.config.CliArgs {}, false, 0)
         a.sessions[0].cwd = "D:/work"
         // Explicit OSC 2 title containing backslashes must be preserved verbatim.
-        vein.session.feed(mut a.sessions[0], "\x1b]2;Build\\Debug\x07", 1)
+        redline.session.feed(mut a.sessions[0], "\x1b]2;Build\\Debug\x07", 1)
         assert tab_title(a.sessions[0]) == "Build\\Debug"
-        assert window_title(a) == "Build\\Debug — Vein"
+        assert window_title(a) == "Build\\Debug — Redline"
         // Explicit OSC 0 title containing backslashes must also be preserved verbatim.
-        vein.session.feed(mut a.sessions[0], "\x1b]0;Release\\x64\x07", 2)
+        redline.session.feed(mut a.sessions[0], "\x1b]0;Release\\x64\x07", 2)
         assert tab_title(a.sessions[0]) == "Release\\x64"
-        assert window_title(a) == "Release\\x64 — Vein"
+        assert window_title(a) == "Release\\x64 — Redline"
         // Default Windows shell executable paths clean up to the CWD basename.
-        vein.session.feed(mut a.sessions[0], "\x1b]0;C:\\Program Files\\PowerShell\\7\\pwsh.exe\x07", 3)
+        redline.session.feed(mut a.sessions[0], "\x1b]0;C:\\Program Files\\PowerShell\\7\\pwsh.exe\x07", 3)
         assert tab_title(a.sessions[0]) == "work"
-        assert window_title(a) == "work — Vein"
-        vein.session.feed(mut a.sessions[0], "\x1b]0;Administrator: C:\\Windows\\System32\\cmd.exe\x07", 4)
+        assert window_title(a) == "work — Redline"
+        redline.session.feed(mut a.sessions[0], "\x1b]0;Administrator: C:\\Windows\\System32\\cmd.exe\x07", 4)
         assert tab_title(a.sessions[0]) == "work"
-        assert window_title(a) == "work — Vein"
+        assert window_title(a) == "work — Redline"
         // Duplicate/overflow tabs receive 1-based numeric prefixes for clear differentiation.
         dispatch(mut a, .NewTab, 5)
         a.sessions[1].cwd = "D:/work"
@@ -954,13 +954,13 @@ test "OSC 0 and OSC 2 preserve explicit backslash titles while cleaning shell ex
 
 test "unmarked shell direct Ctrl+Shift+Alt+C copies newest fallback block output" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {}, vein.config.CliArgs {}, false, 0)
+        let a = new(redline.config.RedlineConfig {}, redline.config.CliArgs {}, false, 0)
         // Simulate cmd.exe (no OSC 133): echo FIRST -> Enter -> output + prompt, then echo SECOND -> Enter -> output + prompt.
-        vein.session.feed(mut a.sessions[0], "D:\\work>echo FIRST", 1)
+        redline.session.feed(mut a.sessions[0], "D:\\work>echo FIRST", 1)
         key(mut a, 13, 0)
-        vein.session.feed(mut a.sessions[0], "\r\nFIRST\r\n\r\nD:\\work>echo SECOND", 2)
+        redline.session.feed(mut a.sessions[0], "\r\nFIRST\r\n\r\nD:\\work>echo SECOND", 2)
         key(mut a, 13, 0)
-        vein.session.feed(mut a.sessions[0], "\r\nSECOND\r\nLINE2\r\n\r\nD:\\work>", 3)
+        redline.session.feed(mut a.sessions[0], "\r\nSECOND\r\nLINE2\r\n\r\nD:\\work>", 3)
         // Direct Ctrl+Shift+Alt+C without selecting a block must copy newest block output ("SECOND\nLINE2"), not "FIRST".
         key(mut a, 'c', 7)
         assert a.sessions[0].clipboard == .Some("SECOND\nLINE2")
@@ -980,14 +980,14 @@ test "unmarked shell direct Ctrl+Shift+Alt+C copies newest fallback block output
 
 test "workspace shortcuts work while Find is open without breaking Find editing" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {}, vein.config.CliArgs {}, false, 0)
+        let a = new(redline.config.RedlineConfig {}, redline.config.CliArgs {}, false, 0)
         // Open Find and enter multi-word query.
         key(mut a, 'f', 3)
         assert a.sessions[0].find.open
         host(mut a, ui.engine.HostEvent { kind: ui.engine.EV_COMMIT, a: 0, b: 0, mods: 0, t_ns: 1 }, "alpha beta")
         // Shift+Left extends Find selection while Find is open.
         for _ in 0..4 { key(mut a, 63234, 2) }
-        assert vein.find.selected_text(a.sessions[0].find) == "beta"
+        assert redline.find.selected_text(a.sessions[0].find) == "beta"
         // Ctrl+Shift+T opens a new tab even while Find is open.
         key(mut a, 't', 3)
         assert a.layout.tabs.len() == 2
@@ -1029,10 +1029,10 @@ test "workspace shortcuts work while Find is open without breaking Find editing"
 
 test "sidebar CLI, shortcut, pointer, native controls and middle click work without native services" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let args = ["vein","--sidebar"]
-        let cli = vein.config.parse_cli_args(args)
+        let args = ["redline","--sidebar"]
+        let cli = redline.config.parse_cli_args(args)
         assert cli.sidebar && cli.warnings.is_empty()
-        let a = new(vein.config.VeinConfig {},cli,false,0)
+        let a = new(redline.config.RedlineConfig {},cli,false,0)
         assert a.clock_text == "00:00" && rects(a)[0].x == 251.0
         key(mut a,'b',3)
         assert !a.sidebar_open && rects(a)[0].x == 0.0
@@ -1063,7 +1063,7 @@ test "sidebar CLI, shortcut, pointer, native controls and middle click work with
 
 test "floating Find leaves terminal clickable beside the card and consumes clicks inside" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         a.width = 900.0
         update(mut a,1)
         let rows = a.sessions[0].pane.term.rows()
@@ -1081,10 +1081,10 @@ test "floating Find leaves terminal clickable beside the card and consumes click
 
 test "clear survives split CSI until exit and adjacent rows share block padding" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         a.sessions[0].blocks.clock = "15:11"
-        vein.session.feed(mut a.sessions[0],"\x1b]133;A\x07> \x1b]133;B\x07clear\r\n\x1b]133;C\x07\x1b[2",1)
-        vein.session.feed(mut a.sessions[0],"J\x1b[H\x1b]133;D;1\x07\x1b]133;A\x07bad\r\n\x1b]133;C\x07\x1b]133;D;2\x07\x1b]133;A\x07",2)
+        redline.session.feed(mut a.sessions[0],"\x1b]133;A\x07> \x1b]133;B\x07clear\r\n\x1b]133;C\x07\x1b[2",1)
+        redline.session.feed(mut a.sessions[0],"J\x1b[H\x1b]133;D;1\x07\x1b]133;A\x07bad\r\n\x1b]133;C\x07\x1b]133;D;2\x07\x1b]133;A\x07",2)
         assert a.sessions[0].cleared_block is .Some(_)
         if a.sessions[0].cleared_block is .Some(cb) {
             assert cb.text == "> clear" && cb.exit_code == .Some(1) && cb.timestamp == "15:11"
@@ -1095,7 +1095,7 @@ test "clear survives split CSI until exit and adjacent rows share block padding"
         assert a.sessions[0].blocks.blocks[0].exit_code == .Some(2)
         let tiny = block_layout(a.sessions[0],80.0)
         assert tiny.row_offsets[1]+ch+16.0 == 80.0
-        vein.session.clear_blocks(mut a.sessions[0],3)
+        redline.session.clear_blocks(mut a.sessions[0],3)
         assert a.sessions[0].cleared_block is .None
         close(move a)
     }
@@ -1107,7 +1107,7 @@ test "tab indicator priority and split header closes a specific inactive pane" {
         assert tab_indicator(false,true,true) == .Maximize
         assert tab_indicator(false,false,true) == .PowerShell
         assert tab_indicator(false,false,false) == .Terminal
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         dispatch(mut a,.SplitRight,1)
         update(mut a,2)
         let panes = rects(a)
@@ -1132,7 +1132,7 @@ priv fn open_test_launcher(mut a: AppState) -> PopupRect needs { pty.PtySys, std
 
 test "home and subfolder names agree in tab and folder labels" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         a.home_dir = "C:/Users/demo"
         a.sessions[0].cwd = "C:/Users/demo"
         assert tab_title(a.sessions[0],a.home_dir) == "~" && folder_name(a) == "~"
@@ -1144,9 +1144,9 @@ test "home and subfolder names agree in tab and folder labels" {
 
 test "launcher selects profiles, requests worktrees, groups tabs and dismisses" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
-        a.shells.push(vein.shells.ShellProfile { kind: .PowerShell, label: "PowerShell", program: "pwsh.exe" })
-        a.shells.push(vein.shells.ShellProfile { kind: .GitBash, label: "Git Bash", program: "C:/Git/bin/bash.exe" })
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
+        a.shells.push(redline.shells.ShellProfile { kind: .PowerShell, label: "PowerShell", program: "pwsh.exe" })
+        a.shells.push(redline.shells.ShellProfile { kind: .GitBash, label: "Git Bash", program: "C:/Git/bin/bash.exe" })
         let r = open_test_launcher(mut a)
         popup_test_click(mut a,r.x+20.0,r.y+MENU_PAD_Y+2.5*MENU_ROW_H)
         assert a.popup is .None && a.layout.tabs.len() == 2
@@ -1175,7 +1175,7 @@ test "launcher selects profiles, requests worktrees, groups tabs and dismisses" 
 
 test "reopen action, shortcut and launcher restore the closed shell and directory" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         open_tab_with(mut a,"C:/work/demo",.Some("C:/Git/bin/bash.exe"),.GitBash)
         for way in 0..3 {
             dispatch(mut a,.CloseActivePane,1)
@@ -1197,30 +1197,30 @@ test "reopen action, shortcut and launcher restore the closed shell and director
 
 test "gear opens settings tab and shortcuts page and light theme applies immediately" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         let gx = settings_gear_x(a)+10.0
         popup_test_click(mut a,gx,16.0)
         assert a.popup is .SettingsMenu
         let r = settings_menu_rect(a)
         popup_test_click(mut a,r.x+20.0,r.y+MENU_PAD_Y+12.0)
-        assert a.popup is .None && vein.layout.active_is_settings(a.layout)
+        assert a.popup is .None && redline.layout.active_is_settings(a.layout)
         assert a.layout.tabs.len() == 2 && a.settings_category == .Appearance
-        assert window_title(a) == "Settings — Vein"
+        assert window_title(a) == "Settings — Redline"
         let rows = settings_rows(a)
         let f = settings_frame(a, rows.len())
         let light_btn = control_rect(f, 0, rows[0].control, 1)
         a.theme_reload_icons = false
         popup_test_click(mut a, f.cx + light_btn.x + 10.0, 34.0 + light_btn.y + 10.0)
         assert a.config.appearance.theme == .Light && a.theme_reload_icons
-        assert a.theme.bg.r == vein.theme.VeinTheme.for_kind(.Light).bg.r
+        assert a.theme.bg.r == redline.theme.RedlineTheme.for_kind(.Light).bg.r
         key(mut a,',',1)
-        assert !vein.layout.active_is_settings(a.layout) && a.layout.tabs.len() == 1
+        assert !redline.layout.active_is_settings(a.layout) && a.layout.tabs.len() == 1
         key(mut a,',',1)
-        assert vein.layout.active_is_settings(a.layout) && a.layout.tabs.len() == 2
+        assert redline.layout.active_is_settings(a.layout) && a.layout.tabs.len() == 2
         popup_test_click(mut a,gx,16.0)
         assert a.popup is .SettingsMenu
         popup_test_click(mut a,r.x+20.0,r.y+MENU_PAD_Y+MENU_ROW_H+12.0)
-        assert a.popup is .None && vein.layout.active_is_settings(a.layout)
+        assert a.popup is .None && redline.layout.active_is_settings(a.layout)
         assert a.layout.tabs.len() == 2 && a.settings_category == .Shortcuts
         close(move a)
     }
@@ -1228,7 +1228,7 @@ test "gear opens settings tab and shortcuts page and light theme applies immedia
 
 test "settings tab sidebar customization docks right and toggles sections live" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         a.sidebar_open = true
         open_settings_page(mut a, .Appearance)
         let f0 = settings_frame(a, settings_rows(a).len())
@@ -1259,7 +1259,7 @@ test "settings tab sidebar customization docks right and toggles sections live" 
 
 test "settings tab bottom bar customization toggles chips and expands terminal when hidden" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         let h_visible = rects(a)[0].h
         open_settings_page(mut a, .BottomBar)
         let rows = settings_rows(a)
@@ -1271,7 +1271,7 @@ test "settings tab bottom bar customization toggles chips and expands terminal w
         popup_test_click(mut a, f.cx + bar_tog.x + 10.0, 34.0 + bar_tog.y + 10.0)
         assert !a.config.bottom_bar.visible && bottom_bar_h(a) == 0.0
         key(mut a,',',1)
-        assert !vein.layout.active_is_settings(a.layout)
+        assert !redline.layout.active_is_settings(a.layout)
         assert rects(a)[0].h == h_visible + 34.0
         close(move a)
     }
@@ -1279,7 +1279,7 @@ test "settings tab bottom bar customization toggles chips and expands terminal w
 
 test "settings tab search filters across categories and toggles matches" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         open_settings_page(mut a, .Appearance)
         let f = settings_frame(a, settings_rows(a).len())
         let sb = search_rect(f)
@@ -1305,15 +1305,15 @@ test "settings tab search filters across categories and toggles matches" {
 priv fn feed_test_blocks(mut a: AppState) needs { pty.PtySys, std.os.Libc } {
     a.sessions[0].cwd = "C:/proj"
     a.sessions[0].blocks.cwd = "C:/proj"
-    vein.session.feed(mut a.sessions[0],"\x1b]133;A\x07> \x1b]133;B\x07clear\r\n\x1b]133;C\x07\x1b[2J\x1b[H\x1b]133;D;0\x07",1)
-    vein.session.feed(mut a.sessions[0],"\x1b]133;A\x07PS C:\\proj> \x1b]133;B\x07echo hi\r\n\x1b]133;C\x07hi\r\n\x1b]133;D;0\x07\x1b]133;A\x07",2)
+    redline.session.feed(mut a.sessions[0],"\x1b]133;A\x07> \x1b]133;B\x07clear\r\n\x1b]133;C\x07\x1b[2J\x1b[H\x1b]133;D;0\x07",1)
+    redline.session.feed(mut a.sessions[0],"\x1b]133;A\x07PS C:\\proj> \x1b]133;B\x07echo hi\r\n\x1b]133;C\x07hi\r\n\x1b]133;D;0\x07\x1b]133;A\x07",2)
     assert a.sessions[0].cleared_block is .Some(_)
     assert a.sessions[0].blocks.blocks[0].exit_code == .Some(0)
 }
 
 test "block navigation routes bookmark shortcut to cleared command or sidebar" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         feed_test_blocks(mut a)
         let sidebar = a.sidebar_open
         key(mut a,'b',3)
@@ -1346,7 +1346,7 @@ priv fn click_test_block_row(mut a: AppState, row: u64, cleared: bool) needs { p
 
 test "block overflow and right click copy individual fields, bookmark and scope find" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         feed_test_blocks(mut a)
         let r = rects(a)[0]
         let layout = block_layout(a.sessions[0],r.h)
@@ -1374,7 +1374,7 @@ test "block overflow and right click copy individual fields, bookmark and scope 
 
 test "cleared block keeps disabled output row open and preserves clipboard" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         feed_test_blocks(mut a)
         let r = rects(a)[0]
         let layout = block_layout(a.sessions[0],r.h)
@@ -1390,7 +1390,7 @@ test "cleared block keeps disabled output row open and preserves clipboard" {
 
 test "hover cursors track tabs, drag span, settings controls, bottom chips and leave state" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
-        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         dispatch(mut a,.NewTab,1)
         let p = tab_strip(a)
         a.x = p.left + 20.0

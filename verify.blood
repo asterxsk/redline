@@ -1,4 +1,4 @@
-namespace vein.app
+namespace redline.app
 
 priv fn key(mut a: AppState,code: i32,mods: u32) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     host(mut a,ui.engine.HostEvent { kind: ui.engine.EV_KEY,mods,a: code,b: 0,t_ns: 100000000 }, "")
@@ -32,7 +32,7 @@ pub fn verify_workspace(mut a: AppState) -> bool needs { pty.PtySys, std.os.Libc
     if rects(a).len()!=1 { return false }
     key(mut a,13,3)
     key(mut a,'i',5)
-    if vein.layout.input_target_panes(a.layout).len()!=3 { return false }
+    if redline.layout.input_target_panes(a.layout).len()!=3 { return false }
     key(mut a,'v',3)
     if !a.paste_requested { return false }
     paste(mut a," ")
@@ -48,7 +48,7 @@ pub fn verify_workspace(mut a: AppState) -> bool needs { pty.PtySys, std.os.Libc
 }
 
 pub fn verify_content(mut a: AppState) -> bool needs { pty.PtySys, std.os.Libc, std.sys.Env } {
-    vein.session.feed(mut a.sessions[0],"\x1b]133;A\x07\x1b]133;B\x07echo\r\n\x1b]133;C\x07Hello hello\r\n\x1b]133;D;0\x07",1)
+    redline.session.feed(mut a.sessions[0],"\x1b]133;A\x07\x1b]133;B\x07echo\r\n\x1b]133;C\x07Hello hello\r\n\x1b]133;D;0\x07",1)
     key(mut a,'f',3)
     for cp in [104i32,101,108,108,111] {
         host(mut a,ui.engine.HostEvent {kind:ui.engine.EV_TEXT,mods:0,a:0,b:cp,t_ns:2},"")
@@ -84,27 +84,27 @@ pub fn verify_content(mut a: AppState) -> bool needs { pty.PtySys, std.os.Libc, 
 }
 
 pub fn verify_all() -> bool needs { pty.PtySys, std.os.Libc, std.sys.Env } {
-    let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+    let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
     let ok = verify_workspace(mut a) && verify_content(mut a)
     key(mut a,'t',3)
     key(mut a,'t',3)
     key(mut a,'2',1)
-    let right = vein.layout.close_tabs_right(mut a.layout)
+    let right = redline.layout.close_tabs_right(mut a.layout)
     remove(mut a,right)
-    let rest = vein.layout.close_other_tabs(mut a.layout)
+    let rest = redline.layout.close_other_tabs(mut a.layout)
     remove(mut a,rest)
     let single = a.sessions.len() == 1
     close(move a)
     let fixture: Vec<str> = ["echo","Hello hello"]
-    let sample = vein.find.FindState { query: "hello" }
-    vein.find.search_lines(mut sample,fixture.view_of(),0)
-    let b = vein.blocks.Block { id: 1,prompt_row: 0,command_row: .Some(0),output_start_row: .Some(1),end_row: .Some(1),exit_code: .Some(0),bookmarked: false }
-    ok && single && sample.matches.len()==2 && vein.blocks.extract_block_text(fixture.view_of(),0,b,true)=="Hello hello"
+    let sample = redline.find.FindState { query: "hello" }
+    redline.find.search_lines(mut sample,fixture.view_of(),0)
+    let b = redline.blocks.Block { id: 1,prompt_row: 0,command_row: .Some(0),output_start_row: .Some(1),end_row: .Some(1),exit_code: .Some(0),bookmarked: false }
+    ok && single && sample.matches.len()==2 && redline.blocks.extract_block_text(fixture.view_of(),0,b,true)=="Hello hello"
 }
 
-pub fn output_ready(s: vein.session.PaneSession) -> bool {
+pub fn output_ready(s: redline.session.PaneSession) -> bool {
     for row in 0..s.pane.term.rows() {
-        if s.pane.term.row_text(row).trim()=="VEIN_VERIFY_OK" { return true }
+        if s.pane.term.row_text(row).trim()=="REDLINE_VERIFY_OK" { return true }
     }
     false
 }

@@ -1,17 +1,17 @@
-namespace vein.theme
+namespace redline.theme
 
 priv fn packed(c: vt.Rgb) -> u32 {
     c.r.to_u32() * 65536u32 + c.g.to_u32() * 256u32 + c.b.to_u32()
 }
 
-test "Vein Dark colors" {
-    let kind = vein.config.ThemeKind.Dark
+test "Redline Dark colors" {
+    let kind = redline.config.ThemeKind.Dark
     let t = terminal_theme(kind)
     let p = palette(kind)
-    let colors = VeinTheme.for_kind(kind)
+    let colors = RedlineTheme.for_kind(kind)
     assert packed(t.bg) == 0x050505
     assert packed(t.fg) == 0xFFFFFF
-    assert packed(t.link_color) == 0x19AAD8
+    assert packed(t.link_color) == 0xE52538
     assert t.cursor == t.link_color
     assert t.selection_bg == t.link_color && colors.selection_bg.a == 0.40
     assert colors.bg.r == ui.terminal.srgb_to_ui(t.bg, 1.0).r
@@ -29,21 +29,20 @@ test "Vein Dark colors" {
     }
 }
 
-test "Vein Light colors" {
-    let kind = vein.config.ThemeKind.Light
+test "Redline Light colors" {
+    let kind = redline.config.ThemeKind.Light
     let t = terminal_theme(kind)
     let p = palette(kind)
-    let colors = VeinTheme.for_kind(kind)
+    let colors = RedlineTheme.for_kind(kind)
     assert packed(t.bg) == 0xFFFFFF
     assert packed(t.fg) == 0x111111
-    assert packed(t.link_color) == 0x006B8F
-    assert packed(t.cursor) == 0x006B8F
-    assert packed(t.selection_bg) == 0x00C2FF && colors.selection_bg.a == 0.27
+    assert packed(t.link_color) == 0xB81426
+    assert packed(t.cursor) == 0xB81426
+    assert packed(t.selection_bg) == 0xE52538 && colors.selection_bg.a == 0.27
     assert ui.terminal.srgb_contrast_ratio(t.link_color, t.bg) >= 4.5
     assert colors.bg.r == ui.terminal.srgb_to_ui(t.bg, 1.0).r
-    let deep_teal = ui.terminal.srgb_to_ui(rgb(0x006B8F), 1.0)
-    assert colors.accent.r == deep_teal.r && colors.accent.g == deep_teal.g && colors.accent.b == deep_teal.b
-    assert colors.accent.r == deep_teal.r && colors.accent.g == deep_teal.g && colors.accent.b == deep_teal.b
+    let deep_crimson = ui.terminal.srgb_to_ui(rgb(0xB81426), 1.0)
+    assert colors.accent.r == deep_crimson.r && colors.accent.g == deep_crimson.g && colors.accent.b == deep_crimson.b
     assert p.base_fg == t.fg && p.base_bg == t.bg && p.base_cursor == t.cursor
     let expected: [u32; 16] = [
             0x212121, 0xC30771, 0x10A778, 0xA89C14,
@@ -58,7 +57,7 @@ test "Vein Light colors" {
 }
 
 test "min_contrast enforces WCAG AA legibility for Light and Dark palettes" {
-    for kind in [vein.config.ThemeKind.Light, vein.config.ThemeKind.Dark] {
+    for kind in [redline.config.ThemeKind.Light, redline.config.ThemeKind.Dark] {
         let t = terminal_theme(kind)
         let adjusted_fg = ui.terminal.ensure_min_contrast(t.fg, t.bg, 4.5)
         assert ui.terminal.srgb_contrast_ratio(adjusted_fg, t.bg) >= 4.5
@@ -78,28 +77,27 @@ test "min_contrast enforces WCAG AA legibility for Light and Dark palettes" {
         let aaa = ui.terminal.ensure_min_contrast(light.ansi[i], light.bg, 7.0)
         assert ui.terminal.srgb_contrast_ratio(aaa, light.bg) >= 7.0
     }
-    let dark_ui = VeinTheme.for_kind(.Dark)
+    let dark_ui = RedlineTheme.for_kind(.Dark)
     assert dark_ui.dim_overlay.a >= 0.30
     assert dark_ui.find_active_bg.a > dark_ui.find_match_bg.a
     assert dark_ui.find_active_bg.r > dark_ui.find_match_bg.r
 }
 
 test "Light theme UI chrome accent meets WCAG AA contrast on bg, surface, and badge_bg" {
-    let accent = rgb(0x006B8F)
+    let accent = rgb(0xB81426)
     let bg = rgb(0xFFFFFF)
     let surface = rgb(0xF0F0F0)
     let badge_bg = rgb(0xF3F3F3)
     assert ui.terminal.srgb_contrast_ratio(accent, bg) >= 4.5
     assert ui.terminal.srgb_contrast_ratio(accent, surface) >= 4.5
     assert ui.terminal.srgb_contrast_ratio(accent, badge_bg) >= 4.5
-    let colors = VeinTheme.for_kind(.Light)
+    let colors = RedlineTheme.for_kind(.Light)
     let expected_accent = ui.terminal.srgb_to_ui(accent, 1.0)
     let expected_badge_bg = colors.bg.mix_srgb(colors.text, 0.05)
     assert colors.accent.r == expected_accent.r && colors.accent.g == expected_accent.g && colors.accent.b == expected_accent.b
-    assert colors.accent.r == expected_accent.r && colors.accent.g == expected_accent.g && colors.accent.b == expected_accent.b
     assert colors.surface_1.r == expected_badge_bg.r && colors.surface_1.g == expected_badge_bg.g && colors.surface_1.b == expected_badge_bg.b
     let light_t = terminal_theme(.Light)
-    assert packed(light_t.link_color) == 0x006B8F
+    assert packed(light_t.link_color) == 0xB81426
     assert ui.terminal.srgb_contrast_ratio(light_t.link_color, light_t.bg) >= 4.5
     assert ui.terminal.srgb_contrast_ratio(light_t.cursor, light_t.bg) >= 4.5
 }
@@ -113,9 +111,9 @@ priv fn blend_srgb(base: vt.Rgb, over: vt.Rgb, alpha: f32) -> vt.Rgb {
 }
 
 test "Dark and Light terminal text keeps WCAG AA contrast after inactive dim and Find overlays" {
-    for kind in [vein.config.ThemeKind.Dark, vein.config.ThemeKind.Light] {
+    for kind in [redline.config.ThemeKind.Dark, redline.config.ThemeKind.Light] {
         let t = terminal_theme(kind)
-        let colors = VeinTheme.for_kind(kind)
+        let colors = RedlineTheme.for_kind(kind)
         let dim_over = if kind == .Dark { t.bg } else { t.fg }
         let dim_fg = blend_srgb(t.fg, dim_over, colors.dim_overlay.a)
         let dim_bg = blend_srgb(t.bg, dim_over, colors.dim_overlay.a)
@@ -129,9 +127,9 @@ test "Dark and Light terminal text keeps WCAG AA contrast after inactive dim and
     }
 }
 
-test "Vein chrome overlay steps and inactive dim" {
-    for kind in [vein.config.ThemeKind.Dark,vein.config.ThemeKind.Light] {
-        let t = VeinTheme.for_kind(kind)
+test "Redline chrome overlay steps and inactive dim" {
+    for kind in [redline.config.ThemeKind.Dark,redline.config.ThemeKind.Light] {
+        let t = RedlineTheme.for_kind(kind)
         assert t.surface_1 == t.bg.mix_srgb(t.text,0.05)
         assert t.surface_2 == t.outline && t.outline == t.bg.mix_srgb(t.text,0.10)
         assert t.surface_3 == t.split_border && t.split_border == t.bg.mix_srgb(t.text,0.15)
@@ -149,12 +147,12 @@ priv fn check_token(color: ui.Color, hex: u32) {
 }
 
 test "selection and menu colors" {
-    let dark = VeinTheme.for_kind(.Dark)
-    let light = VeinTheme.for_kind(.Light)
-    check_token(dark.block_selected_bg, 0x0A2E39)
-    check_token(light.block_selected_bg, 0xE5F3F9)
-    check_token(dark.block_selected_divider, 0x22424C)
-    check_token(light.block_selected_divider, 0xB8DCEB)
+    let dark = RedlineTheme.for_kind(.Dark)
+    let light = RedlineTheme.for_kind(.Light)
+    check_token(dark.block_selected_bg, 0x360E15)
+    check_token(light.block_selected_bg, 0xFCEAED)
+    check_token(dark.block_selected_divider, 0x59232C)
+    check_token(light.block_selected_divider, 0xF0B8C2)
     check_token(dark.menu_bg, 0x1E1E1E)
     check_token(light.menu_bg, 0xFFFFFF)
     check_token(dark.menu_border, 0x343434)
@@ -165,6 +163,6 @@ test "selection and menu colors" {
     check_token(light.menu_hover, 0xF0F0F0)
     check_token(dark.menu_disabled, 0x666666)
     check_token(light.menu_disabled, 0xA0A0A0)
-    check_token(dark.gear_active_fg, 0x050505)
+    check_token(dark.gear_active_fg, 0xFFFFFF)
     check_token(light.gear_active_fg, 0xFFFFFF)
 }

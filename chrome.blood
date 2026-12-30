@@ -1,4 +1,4 @@
-namespace vein.app
+namespace redline.app
 
 priv fn at(mut v: ui.View<u8>,key: str,x: f32,y: f32,w: f32,h: f32) -> ui.Group {
     v.open_stack(key,ui.Box.fixed(x+w,y+h).with_pad(ui.Insets { left: x,top: y }))
@@ -43,11 +43,11 @@ priv fn is_shell_exe_title(raw: str) -> bool {
     has_root && (t.ends_with(".exe") || t.ends_with(".cmd") || t.ends_with(".bat") || t.ends_with(".com"))
 }
 
-priv fn tab_title(s: vein.session.PaneSession, home: str = "") -> str {
+priv fn tab_title(s: redline.session.PaneSession, home: str = "") -> str {
     let t = s.title.trim()
     if !t.is_empty() && !is_shell_exe_title(t) { return t }
     if !s.cwd.is_empty() {
-        let dir_name = vein.config.display_dir_name(s.cwd, home)
+        let dir_name = redline.config.display_dir_name(s.cwd, home)
         if !dir_name.is_empty() { return dir_name }
     }
     let exe_name = path_basename(t)
@@ -56,12 +56,12 @@ priv fn tab_title(s: vein.session.PaneSession, home: str = "") -> str {
 }
 
 priv fn tab_display_title(a: AppState, idx: u64, overflow: bool) -> str {
-    if vein.layout.is_settings_tab(a.layout,idx) { return if overflow { "${idx + 1}: Settings" } else { "Settings" } }
+    if redline.layout.is_settings_tab(a.layout,idx) { return if overflow { "${idx + 1}: Settings" } else { "Settings" } }
     let base = tab_title(a.sessions[index(a, a.layout.tabs[idx].focused_pane)], a.home_dir)
     let dup = false
     if !overflow && a.layout.tabs.len() > 1 {
         for j in 0..a.layout.tabs.len() {
-            if j != idx && !vein.layout.is_settings_tab(a.layout,j) && tab_title(a.sessions[index(a, a.layout.tabs[j].focused_pane)], a.home_dir) == base {
+            if j != idx && !redline.layout.is_settings_tab(a.layout,j) && tab_title(a.sessions[index(a, a.layout.tabs[j].focused_pane)], a.home_dir) == base {
                 dup = true
                 break
             }
@@ -70,7 +70,7 @@ priv fn tab_display_title(a: AppState, idx: u64, overflow: bool) -> str {
     if overflow || dup { "${idx + 1}: $base" } else { base }
 }
 
-priv fn icon_slot(id: vein.icons.IconId) -> u64 {
+priv fn icon_slot(id: redline.icons.IconId) -> u64 {
     match id {
         .LayoutLeft => 0u64
         .PowerShell => 1u64
@@ -110,7 +110,7 @@ priv fn card(mut v: ui.View<u8>,key: str,x: f32,y: f32,w: f32,h: f32,bg: ui.Colo
     v.end(move g)
 }
 
-priv fn icon(mut v: ui.View<u8>,key: str,x: f32,y: f32,size: f32,images: Vec<ui.ImageId>,id: vein.icons.IconId) {
+priv fn icon(mut v: ui.View<u8>,key: str,x: f32,y: f32,size: f32,images: Vec<ui.ImageId>,id: redline.icons.IconId) {
     let slot = icon_slot(id)
     if slot >= images.len() { return }
     let g = at(mut v,key,x,y,size,size)
@@ -118,7 +118,7 @@ priv fn icon(mut v: ui.View<u8>,key: str,x: f32,y: f32,size: f32,images: Vec<ui.
     v.end(move g)
 }
 
-priv fn button_icon(a: AppState,mut v: ui.View<u8>,key: str,x: f32,y: f32,id: vein.icons.IconId,size: f32) {
+priv fn button_icon(a: AppState,mut v: ui.View<u8>,key: str,x: f32,y: f32,id: redline.icons.IconId,size: f32) {
     let hot = over(a,x,y,24.0,24.0)
     let on = id == .LayoutLeft && a.sidebar_open
     if on || hot {
@@ -130,21 +130,21 @@ priv fn button_icon(a: AppState,mut v: ui.View<u8>,key: str,x: f32,y: f32,id: ve
     else { icon(mut v,key,x+pad,y+pad,size,a.icons.sub,id) }
 }
 
-priv fn tab_indicator(sync: bool,maximized: bool,ps: bool) -> vein.icons.IconId {
+priv fn tab_indicator(sync: bool,maximized: bool,ps: bool) -> redline.icons.IconId {
     if sync { .LinkHorizontal } else if maximized { .Maximize } else if ps { .PowerShell } else { .Terminal }
 }
 
-priv fn session_tab_indicator(sync: bool,maximized: bool,s: vein.session.PaneSession) -> vein.icons.IconId {
+priv fn session_tab_indicator(sync: bool,maximized: bool,s: redline.session.PaneSession) -> redline.icons.IconId {
     if sync { .LinkHorizontal }
     else if maximized { .Maximize }
-    else if s.shell_kind != .Default { vein.shells.shell_icon(s.shell_kind) }
+    else if s.shell_kind != .Default { redline.shells.shell_icon(s.shell_kind) }
     else if s.is_powershell { .PowerShell }
     else { .Terminal }
 }
 
 priv fn group_accent_color(color_idx: u8) -> ui.Color {
     let hex: u32 = match color_idx % 6u8 {
-        0u8 => 0x19AAD8
+        0u8 => 0xE52538
         1u8 => 0x34D399
         2u8 => 0xF59E0B
         3u8 => 0xA78BFA
@@ -158,7 +158,7 @@ priv fn group_accent_color(color_idx: u8) -> ui.Color {
 priv fn settings_gear_x(a: AppState) -> f32 { a.width - 172.0 }
 
 priv fn settings_popup_active(a: AppState) -> bool {
-    a.popup is .SettingsMenu || vein.layout.active_is_settings(a.layout)
+    a.popup is .SettingsMenu || redline.layout.active_is_settings(a.layout)
 }
 
 priv fn tab_close_x(a: AppState,x: f32,w: f32) -> f32 {
@@ -200,7 +200,7 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
             let tab_bg = if on && hover { t.surface_2 } else if on { t.surface_1 } else { t.bg.mix_srgb(t.text,0.08) }
             fill(mut v,"tabbg$i",x,0.0,w,34.0,tab_bg)
         }
-        if vein.layout.group_for_tab(a.layout, i) is .Some(grp) {
+        if redline.layout.group_for_tab(a.layout, i) is .Some(grp) {
             fill(mut v,"grp$i",x+1.0,0.0,(w-2.0).max(0.0),2.0,group_accent_color(grp.color_idx))
         }
         let edge = if on { t.fg_overlay_4 } else if hover { t.fg_overlay_4.with_alpha(0.75) } else { t.surface_3 }
@@ -212,7 +212,7 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
         let content = if w < 42.0 { 14.0 } else { (tw+gap).min(w-16.0) }
         let start = x+(w-content)*0.5
         if a.config.appearance.show_tab_indicators {
-            let id: vein.icons.IconId = if vein.layout.is_settings_tab(a.layout,i) { .Settings } else {
+            let id: redline.icons.IconId = if redline.layout.is_settings_tab(a.layout,i) { .Settings } else {
                 let sess = a.sessions[index(a,a.layout.tabs[i].focused_pane)]
                 session_tab_indicator(a.layout.tabs[i].sync_inputs,a.layout.tabs[i].maximized_pane is .Some(_),sess)
             }
@@ -272,7 +272,7 @@ priv fn sidebar_rows(a: AppState) -> Vec<SideRow> {
     let cfg = a.config.sidebar
     if cfg.show_git_status && a.git_info is .Some(info) {
         rows.push(SideRow { item: .Header, text: "GIT" })
-        rows.push(SideRow { item: .Git, text: vein.git.label(info) })
+        rows.push(SideRow { item: .Git, text: redline.git.label(info) })
     }
     if cfg.show_worktrees {
         rows.push(SideRow { item: .Header, text: "WORKTREES" })
@@ -292,7 +292,7 @@ priv fn sidebar_rows(a: AppState) -> Vec<SideRow> {
     if cfg.show_bookmarks {
         rows.push(SideRow { item: .Header, text: "BOOKMARKS" })
         let idx = index(a,active(a))
-        if idx < a.sessions.len() && !vein.layout.active_is_settings(a.layout) {
+        if idx < a.sessions.len() && !redline.layout.active_is_settings(a.layout) {
             let sess = a.sessions[idx]
             let count = 0u64
             if sess.cleared_block is .Some(cb) && cb.bookmarked {
@@ -303,7 +303,7 @@ priv fn sidebar_rows(a: AppState) -> Vec<SideRow> {
                 if count >= 5 { break }
                 let b = sess.blocks.blocks[i]
                 if b.bookmarked {
-                    let cmd = vein.blocks.extract_block_command(sess.pane.term,b)
+                    let cmd = redline.blocks.extract_block_command(sess.pane.term,b)
                     rows.push(SideRow { item: .Bookmark(i), text: if cmd.is_empty() { "Block ${b.id}" } else { cmd } })
                     count += 1
                 }
@@ -370,11 +370,11 @@ priv fn files(a: AppState,mut v: ui.View<u8>) {
 
 priv fn folder_name(a: AppState) -> str {
     let cwd = current_dir(a)
-    let display = if cwd.is_empty() { "" } else { vein.config.display_dir_name(cwd, a.home_dir) }
-    vein.git.truncate_from_beginning(display, 40)
+    let display = if cwd.is_empty() { "" } else { redline.config.display_dir_name(cwd, a.home_dir) }
+    redline.git.truncate_from_beginning(display, 40)
 }
 
-priv fn chip(a: AppState,mut v: ui.View<u8>,key: str,x: f32,w: f32,id: vein.icons.IconId,text: str) {
+priv fn chip(a: AppState,mut v: ui.View<u8>,key: str,x: f32,w: f32,id: redline.icons.IconId,text: str) {
     if w < 32.0 { return }
     let y = a.height-CHIP_BOTTOM
     card(mut v,key,x,y,w,CHIP_H,a.theme.surface_1,a.theme.surface_3,4.0)
@@ -383,7 +383,7 @@ priv fn chip(a: AppState,mut v: ui.View<u8>,key: str,x: f32,w: f32,id: vein.icon
     label(mut v,"label$key",x+9.0+size,y+CHIP_H/2.0-size*0.66,w-size-14.0,text,a.theme.text_sub,size,a.ui_semibold_face)
 }
 
-priv fn action_chip(a: AppState,mut v: ui.View<u8>,key: str,x: f32,w: f32,id: vein.icons.IconId,text: str) {
+priv fn action_chip(a: AppState,mut v: ui.View<u8>,key: str,x: f32,w: f32,id: redline.icons.IconId,text: str) {
     if w < 32.0 { return }
     let y = a.height-CHIP_BOTTOM
     let hot = (a.popup is .None) && over(a,x,y,w,CHIP_H)
@@ -397,7 +397,7 @@ priv fn clock_display_text(a: AppState) -> str {
     if !a.config.bottom_bar.clock_12h { return a.clock_text.clone() }
     let parts = a.clock_text.split(":")
     if parts.len() != 2 { return a.clock_text.clone() }
-    try { vein.git.format_hhmm_12h(std.num.parse_u64(parts[0])?,std.num.parse_u64(parts[1])?) }
+    try { redline.git.format_hhmm_12h(std.num.parse_u64(parts[0])?,std.num.parse_u64(parts[1])?) }
     catch {
         std.Malformed { .. } => a.clock_text.clone()
         std.Overflow { .. } => a.clock_text.clone()
@@ -410,7 +410,7 @@ priv fn pane_info_text(a: AppState) -> str {
     "$count $unit · ${a.font_size.to_u64()}pt"
 }
 
-priv fn shell_chip(a: AppState) -> (vein.icons.IconId,str) {
+priv fn shell_chip(a: AppState) -> (redline.icons.IconId,str) {
     let i = active_session_idx(a)
     if i >= a.sessions.len() { return (.Terminal,"Shell") }
     let sess = a.sessions[i]
@@ -423,7 +423,7 @@ priv fn shell_chip(a: AppState) -> (vein.icons.IconId,str) {
         .Wsl => "WSL"
         .Default => if sess.is_powershell { "PowerShell" } else if sess.shell_program is .Some(p) { path_basename(p) } else { "Shell" }
     }
-    (if kind == .Default && sess.is_powershell { .PowerShell } else { vein.shells.shell_icon(kind) },name)
+    (if kind == .Default && sess.is_powershell { .PowerShell } else { redline.shells.shell_icon(kind) },name)
 }
 
 priv fn chip_advance(width: f32) -> f32 { if width >= 32.0 { width+8.0 } else { 0.0 } }
@@ -444,7 +444,7 @@ priv fn context_bar(a: AppState,mut v: ui.View<u8>) {
     let (cwd,git,x) = left_chip_positions(a)
     if bar.show_cwd { action_chip(a,mut v,"cwd",cwd,a.cwd_width,.Folder,folder_name(a)) }
     if bar.show_git_branch && a.git_info is .Some(info) {
-        action_chip(a,mut v,"branch",git,a.git_width,.GitBranch,vein.git.label_with_dirty(info,bar.show_git_dirty))
+        action_chip(a,mut v,"branch",git,a.git_width,.GitBranch,redline.git.label_with_dirty(info,bar.show_git_dirty))
     }
     if bar.show_shell {
         let (id,name) = shell_chip(a)
@@ -508,7 +508,7 @@ priv fn find_layout(w: f32) -> FindLayout {
 priv const FIND_FIELD_X: f32 = 5.0
 priv const FIND_TEXT_X: f32 = 15.0
 
-priv fn find_bar(a: AppState,ox: f32,oy: f32,s: vein.find.FindState,t: vein.theme.VeinTheme,w: f32,h: f32,mono_face: u8,cell_w_ratio: f32,dark: bool,mut v: ui.View<u8>) {
+priv fn find_bar(a: AppState,ox: f32,oy: f32,s: redline.find.FindState,t: redline.theme.RedlineTheme,w: f32,h: f32,mono_face: u8,cell_w_ratio: f32,dark: bool,mut v: ui.View<u8>) {
     let p = find_layout(w)
     let bar_h = find_bar_height(h)
     let tiny = w < 84.0
@@ -525,14 +525,14 @@ priv fn find_bar(a: AppState,ox: f32,oy: f32,s: vein.find.FindState,t: vein.them
         let raw_text_w = p.field_end - p.text_x - pad_r
         let text_w = if raw_text_w > 4.0 { raw_text_w } else { 4.0 }
         let cell_adv = 12.0 * cell_w_ratio
-        let cbyte = vein.find.cursor_byte(s)
-        let view = vein.find.find_view_window(s.query, cbyte, text_w, cell_adv)
+        let cbyte = redline.find.cursor_byte(s)
+        let view = redline.find.find_view_window(s.query, cbyte, text_w, cell_adv)
         let start_byte = view.0
         let scroll_cols = view.1.to_f32()
         let max_x = p.field_end - pad_r
-        if vein.find.selection_range(s) is .Some(range) {
-            let lo_b = vein.find.grapheme_byte_offset(s.query, range.0)
-            let hi_b = vein.find.grapheme_byte_offset(s.query, range.1)
+        if redline.find.selection_range(s) is .Some(range) {
+            let lo_b = redline.find.grapheme_byte_offset(s.query, range.0)
+            let hi_b = redline.find.grapheme_byte_offset(s.query, range.1)
             let raw_x0 = p.text_x + (ui.tokens.str_width_range_with(s.query,0,lo_b,.Unicode,1).to_f32() - scroll_cols) * cell_adv
             let raw_x1 = p.text_x + (ui.tokens.str_width_range_with(s.query,0,hi_b,.Unicode,1).to_f32() - scroll_cols) * cell_adv
             let sel_x0 = if raw_x0 < p.text_x { p.text_x } else if raw_x0 > max_x { max_x } else { raw_x0 }
@@ -565,7 +565,7 @@ priv fn find_bar(a: AppState,ox: f32,oy: f32,s: vein.find.FindState,t: vein.them
             label(mut v,"block",p.count_x+2.0,y,badge,"Block",t.accent,10.0,a.ui_face)
         }
         let slot_w = p.prev-p.count_x-badge
-        let count = if s.regex_error is .Some(_) { "Err" } else if s.query.is_empty() { "0 / 0" } else { vein.find.status_label_for_width(s,w) }
+        let count = if s.regex_error is .Some(_) { "Err" } else if s.query.is_empty() { "0 / 0" } else { redline.find.status_label_for_width(s,w) }
         let err_color = ui.terminal.srgb_to_ui(if dark { vt.Rgb.new(255u8, 107u8, 107u8) } else { vt.Rgb.new(201u8, 42u8, 42u8) }, 1.0)
         label(mut v,"count",p.count_x+badge+3.0,y,slot_w-3.0,if w < 230.0 { count.replace(" ","") } else { count },if s.regex_error is .Some(_) { err_color } else { t.text_sub },11.0,a.ui_face)
         for i in 0u64..2u64 {
@@ -582,7 +582,7 @@ priv fn find_bar(a: AppState,ox: f32,oy: f32,s: vein.find.FindState,t: vein.them
     }
 }
 
-priv fn custom_hover_pill(hl: vein.session.HoveredLink, t: vein.theme.VeinTheme, w: f32, h: f32, rows: u64, mono_face: u8, cell_w_ratio: f32, mut v: ui.View<u8>) {
+priv fn custom_hover_pill(hl: redline.session.HoveredLink, t: redline.theme.RedlineTheme, w: f32, h: f32, rows: u64, mono_face: u8, cell_w_ratio: f32, mut v: ui.View<u8>) {
     if w < 120.0 || h < 48.0 { return }
     let label_text = if hl.resolved_target.is_empty() { hl.target.clone() } else { hl.resolved_target.clone() }
     if label_text.is_empty() { return }
@@ -602,7 +602,7 @@ priv fn custom_hover_pill(hl: vein.session.HoveredLink, t: vein.theme.VeinTheme,
     v.end(move g)
 }
 
-priv fn overlays(show_tooltip: bool,layout: BlockLayout,s: vein.session.PaneSession,t: vein.theme.VeinTheme,w: f32,h: f32,mono_face: u8,cell_w_ratio: f32,mut v: ui.View<u8>) {
+priv fn overlays(show_tooltip: bool,layout: BlockLayout,s: redline.session.PaneSession,t: redline.theme.RedlineTheme,w: f32,h: f32,mono_face: u8,cell_w_ratio: f32,mut v: ui.View<u8>) {
     let top = first_row(s)
     let m = s.pane.metrics
     let rows = s.pane.term.rows()
@@ -616,7 +616,7 @@ priv fn overlays(show_tooltip: bool,layout: BlockLayout,s: vein.session.PaneSess
             }
         }
         if s.find.open {
-            for hit in vein.find.matches_on_row(s.find,row) {
+            for hit in redline.find.matches_on_row(s.find,row) {
                 let color = if hit.2 { t.find_active_bg } else { t.find_match_bg }
                 let hx = m.pad_x+hit.0.to_f32()*m.cell_w
                 let hw = (hit.1-hit.0).to_f32()*m.cell_w
@@ -642,11 +642,11 @@ priv fn overlays(show_tooltip: bool,layout: BlockLayout,s: vein.session.PaneSess
 }
 
 pub fn draw(a: AppState,mut v: ui.View<u8>) {
-    let root = v.open_stack("vein",ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(a.theme.split_border) })))
+    let root = v.open_stack("redline",ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(a.theme.split_border) })))
     tabs(a,mut v)
     if sidebar_w(a) > 0.0 { files(a,mut v) }
     context_bar(a,mut v)
-    if vein.layout.active_is_settings(a.layout) { draw_settings_tab(a,mut v) } else { draw_panes(a,mut v) }
+    if redline.layout.active_is_settings(a.layout) { draw_settings_tab(a,mut v) } else { draw_panes(a,mut v) }
     fill(mut v,"edge",0.0,34.0,a.width,1.0,a.theme.fg_overlay_4)
     draw_toast(a,mut v)
     draw_popup(a,mut v)
@@ -670,7 +670,7 @@ priv fn draw_panes(a: AppState,mut v: ui.View<u8>) {
             let tw = (title.len().to_f32()*6.6).min((w-82.0).max(0.0))
             let start = (w-tw-18.0)*0.5
             if tw > 0.0 {
-                let sh_ic: vein.icons.IconId = if a.sessions[i].shell_kind != .Default { vein.shells.shell_icon(a.sessions[i].shell_kind) }
+                let sh_ic: redline.icons.IconId = if a.sessions[i].shell_kind != .Default { redline.shells.shell_icon(a.sessions[i].shell_kind) }
                     else if a.sessions[i].is_powershell { .PowerShell } else { .Terminal }
                 icon(mut v,"shell",start,9.0,12.0,a.icons.sub,sh_ic)
                 label(mut v,"title",start+18.0,6.0,tw,title,a.theme.text_sub,12.0,a.ui_face)
@@ -703,10 +703,10 @@ priv fn draw_panes(a: AppState,mut v: ui.View<u8>) {
         v.end(move inner)
         v.end(move outer)
     }
-    let active_div: Option<vein.layout.SplitDivider> = if a.dragging_split is .Some(d) { .Some(d) } else { a.hovered_divider }
+    let active_div: Option<redline.layout.SplitDivider> = if a.dragging_split is .Some(d) { .Some(d) } else { a.hovered_divider }
     if active_div is .Some(div) {
         let body_h = (a.height-34.0-bottom_bar_h(a)).max(1.0)
-        if vein.layout.divider_rect(a.layout,div.entry_index,term_x(a),34.0,term_w(a),body_h) is .Some(dr) {
+        if redline.layout.divider_rect(a.layout,div.entry_index,term_x(a),34.0,term_w(a),body_h) is .Some(dr) {
             fill(mut v,"div_hi",dr.x,dr.y,dr.w,dr.h,a.theme.divider_hover)
         }
     }

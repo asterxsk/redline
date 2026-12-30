@@ -1,7 +1,7 @@
-namespace vein.keybinds
+namespace redline.keybinds
 
 @derive(Copy, Eq, Show)
-pub enum VeinAction {
+pub enum RedlineAction {
     SelectTab(u64),
     CloseOverlay,
     NextTab,
@@ -51,14 +51,14 @@ pub struct KeybindContext {
     in_alt_screen: bool = false,
 }
 
-pub fn resolve_host_key(code: i32, mods: vt.KeyMods, ctx: KeybindContext) -> Option<VeinAction> {
+pub fn resolve_host_key(code: i32, mods: vt.KeyMods, ctx: KeybindContext) -> Option<RedlineAction> {
     if ui.terminal.key_from_host(code, mods) is .Some(key) {
         return resolve_key(key, mods, ctx)
     }
     .None
 }
 
-pub fn resolve_key(input: vt.Key, mods: vt.KeyMods, ctx: KeybindContext) -> Option<VeinAction> {
+pub fn resolve_key(input: vt.Key, mods: vt.KeyMods, ctx: KeybindContext) -> Option<RedlineAction> {
     if mods.super_key { return .None }
     let key = input
     if input is .Char(cp) {

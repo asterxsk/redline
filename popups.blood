@@ -1,4 +1,4 @@
-namespace vein.app
+namespace redline.app
 
 priv const MENU_PAD_Y: f32 = 6.0
 priv const MENU_ROW_H: f32 = 26.0
@@ -92,7 +92,7 @@ priv fn settings_menu_rect(a: AppState) -> PopupRect {
     // Align right edge ~12px past gear center (gear center = a.width - 161.0).
     let right = (a.width - 149.0).min(a.width - 8.0)
     let x = (right - SETTINGS_MENU_W).max(8.0)
-    // Settings, Keyboard shortcuts | sep | Open settings.toml, Reload configuration, View Vein logs
+    // Settings, Keyboard shortcuts | sep | Open settings.toml, Reload configuration, View Redline logs
     let h = menu_height(5, 1)
     PopupRect { x, y: 35.0, w: SETTINGS_MENU_W, h }
 }
@@ -139,7 +139,7 @@ priv fn draw_menu_row(
     w: f32,
     text: str,
     shortcut: str,
-    ico: Option<vein.icons.IconId>,
+    ico: Option<redline.icons.IconId>,
     has_sub: bool,
     enabled: bool,
 ) {
@@ -175,7 +175,7 @@ priv fn draw_launcher_menu(a: AppState, mut v: ui.View<u8>) {
     let count = launcher_shell_count(a)
     for i in 0..count {
         let sh = a.shells[i]
-        draw_menu_row(a, mut v, "l_sh$i", r.x, y, r.w, sh.label, "", .Some(vein.shells.shell_icon(sh.kind)), false, true)
+        draw_menu_row(a, mut v, "l_sh$i", r.x, y, r.w, sh.label, "", .Some(redline.shells.shell_icon(sh.kind)), false, true)
         y += MENU_ROW_H
     }
     draw_menu_sep(mut v, "l_sep1", r.x, y, r.w, t.menu_sep)
@@ -255,7 +255,7 @@ priv fn draw_settings_menu(a: AppState, mut v: ui.View<u8>) {
     y += MENU_ROW_H
     draw_menu_row(a, mut v, "sm_reload", r.x, y, r.w, "Reload configuration", "", .None, false, true)
     y += MENU_ROW_H
-    draw_menu_row(a, mut v, "sm_logs", r.x, y, r.w, "View Vein logs", "", .None, false, true)
+    draw_menu_row(a, mut v, "sm_logs", r.x, y, r.w, "View Redline logs", "", .None, false, true)
 }
 
 priv fn draw_block_menu(a: AppState, anchor_x: f32, anchor_y: f32, has_output: bool, mut v: ui.View<u8>) {
@@ -322,7 +322,7 @@ priv fn draw_new_worktree_modal(a: AppState, mut v: ui.View<u8>) {
     if !a.worktree_error.is_empty() {
         label(mut v, "wtm_err", r.x + 20.0, r.y + 104.0, r.w - 40.0, a.worktree_error, t.error, 11.0, a.ui_face)
     } else if a.git_info is .Some(info) && !a.worktree_branch_input.trim().is_empty() {
-        let preview = vein.git.suggested_worktree_dir(info.repo_root, a.worktree_branch_input)
+        let preview = redline.git.suggested_worktree_dir(info.repo_root, a.worktree_branch_input)
         label(mut v, "wtm_prev", r.x + 20.0, r.y + 104.0, r.w - 40.0, "Path: $preview", t.text_sub, 11.0, a.ui_face)
     }
     draw_pill_btn(a, mut v, "wtm_cancel", r.x + r.w - 176.0, r.y + r.h - 40.0, 72.0, 26.0, "Cancel", false)
@@ -347,12 +347,12 @@ priv fn draw_popup(a: AppState, mut v: ui.View<u8>) {
     }
 }
 
-priv fn apply_theme_live(mut a: AppState, kind: vein.config.ThemeKind) {
+priv fn apply_theme_live(mut a: AppState, kind: redline.config.ThemeKind) {
     a.config.appearance.theme = kind
     a.persisted_config.appearance.theme = kind
-    a.theme = vein.theme.VeinTheme.for_kind(kind)
+    a.theme = redline.theme.RedlineTheme.for_kind(kind)
     for i in 0..a.sessions.len() {
-        vein.session.apply_theme(mut a.sessions[i], kind)
+        redline.session.apply_theme(mut a.sessions[i], kind)
     }
     a.theme_reload_icons = true
     a.config_dirty = true
@@ -362,7 +362,7 @@ priv fn apply_theme_live(mut a: AppState, kind: vein.config.ThemeKind) {
 priv fn apply_all_sessions_config(mut a: AppState) {
     a.persisted_config = a.config.clone()
     for i in 0..a.sessions.len() {
-        vein.session.apply_config(mut a.sessions[i], a.config, a.font_size)
+        redline.session.apply_config(mut a.sessions[i], a.config, a.font_size)
     }
     a.config_dirty = true
     a.dirty = true
@@ -424,7 +424,7 @@ priv fn handle_launcher_click(mut a: AppState, now: u64) -> bool needs { pty.Pty
     }
     y += MENU_ROW_H + MENU_SEP_H
     if a.y >= y && a.y < y + MENU_ROW_H {
-        let _ = vein.layout.create_tab_group(mut a.layout, "")
+        let _ = redline.layout.create_tab_group(mut a.layout, "")
         a.popup = .None
         a.toast = "Added tab to new group"
         a.toast_until = now + 2200000000u64
@@ -455,7 +455,7 @@ priv fn handle_worktree_sub_click(mut a: AppState, from_chip: bool) -> bool need
                 let wt = a.worktrees[i].clone()
                 if !wt.is_bare {
                     let sh = a.config.terminal.shell.clone()
-                    let kind: vein.shells.ShellKind = if sh is .Some(p) { vein.shells.classify_shell(p) } else { .Default }
+                    let kind: redline.shells.ShellKind = if sh is .Some(p) { redline.shells.classify_shell(p) } else { .Default }
                     a.popup = .None
                     open_tab_with(mut a, wt.path.replace("\\", "/"), sh, kind)
                 }
@@ -485,7 +485,7 @@ priv fn handle_tabcfg_sub_click(mut a: AppState) -> bool needs { pty.PtySys, std
             let cur_cwd = current_dir(a)
             let target_cwd = lc.cwd.unwrap_or(cur_cwd).replace("\\", "/")
             let sh: Option<str> = if lc.shell is .Some(p) { .Some(p) } else { a.config.terminal.shell.clone() }
-            let kind: vein.shells.ShellKind = if sh is .Some(p) { vein.shells.classify_shell(p) } else { .Default }
+            let kind: redline.shells.ShellKind = if sh is .Some(p) { redline.shells.classify_shell(p) } else { .Default }
             a.popup = .None
             open_tab_with(mut a, target_cwd, sh, kind)
             return true
@@ -557,11 +557,11 @@ priv fn handle_block_menu_click(mut a: AppState, pane_id: u64, block_idx: u64, i
     if a.y >= y && a.y < y + MENU_ROW_H {
         let text = if is_cleared {
             if a.sessions[pi].cleared_block is .Some(cb) {
-                let (_, cmd) = vein.blocks.extract_prompt_and_command_from_line(cb.text)
+                let (_, cmd) = redline.blocks.extract_prompt_and_command_from_line(cb.text)
                 if cmd.is_empty() { cb.text.clone() } else { cmd }
             } else { "" }
         } else if block_idx < a.sessions[pi].blocks.blocks.len() {
-            vein.blocks.extract_block_command(a.sessions[pi].pane.term, a.sessions[pi].blocks.blocks[block_idx])
+            redline.blocks.extract_block_command(a.sessions[pi].pane.term, a.sessions[pi].blocks.blocks[block_idx])
         } else { "" }
         if !text.is_empty() { a.sessions[pi].clipboard = .Some(move text) }
         a.popup = .None
@@ -582,11 +582,11 @@ priv fn handle_block_menu_click(mut a: AppState, pane_id: u64, block_idx: u64, i
     if a.y >= y && a.y < y + MENU_ROW_H {
         let text = if is_cleared {
             if a.sessions[pi].cleared_block is .Some(cb) {
-                let (prm, _) = vein.blocks.extract_prompt_and_command_from_line(cb.text)
+                let (prm, _) = redline.blocks.extract_prompt_and_command_from_line(cb.text)
                 prm
             } else { "" }
         } else if block_idx < a.sessions[pi].blocks.blocks.len() {
-            vein.blocks.extract_block_prompt(a.sessions[pi].pane.term, a.sessions[pi].blocks.blocks[block_idx])
+            redline.blocks.extract_block_prompt(a.sessions[pi].pane.term, a.sessions[pi].blocks.blocks[block_idx])
         } else { "" }
         if !text.is_empty() { a.sessions[pi].clipboard = .Some(move text) }
         a.popup = .None
@@ -608,7 +608,7 @@ priv fn handle_block_menu_click(mut a: AppState, pane_id: u64, block_idx: u64, i
     // 5: Find within block
     if a.y >= y && a.y < y + MENU_ROW_H {
         a.popup = .None
-        if !is_cleared && vein.blocks.select_index(mut a.sessions[pi].blocks, block_idx) {
+        if !is_cleared && redline.blocks.select_index(mut a.sessions[pi].blocks, block_idx) {
             a.sessions[pi].selected_cleared = false
             pane_action(mut a.sessions[pi], .OpenFind, now)
         } else {
@@ -622,7 +622,7 @@ priv fn handle_block_menu_click(mut a: AppState, pane_id: u64, block_idx: u64, i
         a.popup = .None
         a.sessions[pi].block_filter_active = !a.sessions[pi].block_filter_active
         if a.sessions[pi].block_filter_active {
-            if !is_cleared && vein.blocks.select_index(mut a.sessions[pi].blocks, block_idx) {
+            if !is_cleared && redline.blocks.select_index(mut a.sessions[pi].blocks, block_idx) {
                 a.sessions[pi].selected_cleared = false
             }
             pane_action(mut a.sessions[pi], .OpenFind, now)
@@ -648,7 +648,7 @@ priv fn handle_block_menu_click(mut a: AppState, pane_id: u64, block_idx: u64, i
                 state
             } else { false }
         } else {
-            vein.blocks.toggle_bookmark(mut a.sessions[pi].blocks, block_idx)
+            redline.blocks.toggle_bookmark(mut a.sessions[pi].blocks, block_idx)
         }
         a.toast = if marked { "Block bookmarked" } else { "Bookmark removed" }
         a.toast_until = now + 1800000000u64
@@ -660,7 +660,7 @@ priv fn handle_block_menu_click(mut a: AppState, pane_id: u64, block_idx: u64, i
         a.popup = .None
         if is_cleared {
             scroll(mut a.sessions[pi], .Bottom)
-        } else if vein.blocks.select_index(mut a.sessions[pi].blocks, block_idx) {
+        } else if redline.blocks.select_index(mut a.sessions[pi].blocks, block_idx) {
             a.sessions[pi].selected_cleared = false
             pane_action(mut a.sessions[pi], .ScrollBlockTop, now)
         }
@@ -672,7 +672,7 @@ priv fn handle_block_menu_click(mut a: AppState, pane_id: u64, block_idx: u64, i
         a.popup = .None
         if is_cleared {
             scroll(mut a.sessions[pi], .Bottom)
-        } else if vein.blocks.select_index(mut a.sessions[pi].blocks, block_idx) {
+        } else if redline.blocks.select_index(mut a.sessions[pi].blocks, block_idx) {
             a.sessions[pi].selected_cleared = false
             pane_action(mut a.sessions[pi], .ScrollBlockBottom, now)
         }

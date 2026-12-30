@@ -1,8 +1,8 @@
-namespace vein.config
+namespace redline.config
 
 test "defaults and invalid fields" {
     let cfg = parse_toml("")
-    assert cfg == VeinConfig {}
+    assert cfg == RedlineConfig {}
     assert cfg.appearance.font_name == "JetBrainsMono NFM"
     assert cfg.appearance.theme == .Dark && cfg.appearance.cursor == .Block
     assert cfg.terminal.shell == .None && cfg.terminal.osc52_mode == .WriteOnly
@@ -17,7 +17,7 @@ test "defaults and invalid fields" {
 }
 
 test "custom settings roundtrip with escaped strings" {
-    let cfg = VeinConfig {
+    let cfg = RedlineConfig {
         appearance: AppearanceConfig {
             theme: .Light, min_contrast: .High, font_name: "Test \"Font\"\nMono", font_size: 15.5,
             line_height_ratio: 1.1, cursor: .Underline, cursor_blink: false,
@@ -34,7 +34,7 @@ test "custom settings roundtrip with escaped strings" {
 }
 
 test "command line options" {
-    let cli = parse_cli_args(["vein", "--cwd", "dir name", "--shell", "pwsh", "--position", "-2.5,42", "--startup-bench"])
+    let cli = parse_cli_args(["redline", "--cwd", "dir name", "--shell", "pwsh", "--position", "-2.5,42", "--startup-bench"])
     assert cli.cwd == .Some("dir name") && cli.shell == .Some("pwsh")
     assert cli.startup_bench && cli.position == .Some((-2.5, 42.0))
     assert cli.warnings.is_empty()
@@ -48,9 +48,9 @@ test "command line options" {
 
 test "create missing settings and preserve existing settings" {
     provide { std.sys.MemFs } {
-        let path = "/config/vein/settings.toml"
-        assert load_path(path)? == VeinConfig {}
-        assert std.sys.Fs.read_text(path)? == to_toml(VeinConfig {})
+        let path = "/config/redline/settings.toml"
+        assert load_path(path)? == RedlineConfig {}
+        assert std.sys.Fs.read_text(path)? == to_toml(RedlineConfig {})
         let custom = "[window]\nwidth = 999"
         std.sys.write_text(path, custom)?
         assert load_path(path)?.window.width == 999.0
@@ -71,8 +71,8 @@ test "theme override accepts only dark and light" {
 
 test "save_at persists updated font size" {
     provide { std.sys.MemFs } {
-        let path = "/config/vein/settings.toml"
-        let cfg = VeinConfig {}
+        let path = "/config/redline/settings.toml"
+        let cfg = RedlineConfig {}
         cfg.appearance.font_size = 15.0
         assert save_at(path, cfg)
         assert load_or_create_at(path).appearance.font_size == 15.0
@@ -81,14 +81,14 @@ test "save_at persists updated font size" {
 
 test "host creates nested settings and reloads edited TOML" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("vein-cfg")?
+        let tmp = std.r#test.TempDir.with_prefix("redline-cfg")?
         defer { tmp.close_quiet() }
         let root = tmp.path()
-        let path = if std.os.target_os() == 2u8 { "$root\\vein\\config\\settings.toml" } else { "$root/vein/config/settings.toml" }
-        assert load_or_create_at(path) == VeinConfig {}
+        let path = if std.os.target_os() == 2u8 { "$root\\redline\\config\\settings.toml" } else { "$root/redline/config/settings.toml" }
+        assert load_or_create_at(path) == RedlineConfig {}
         assert std.sys.Fs.exists(path)?
         let cfg = parse_toml(std.sys.Fs.read_text(path)?)
-        assert cfg == VeinConfig {}
+        assert cfg == RedlineConfig {}
         cfg.appearance.theme = .Light
         cfg.appearance.font_size = 15.0
         std.sys.write_text(path,to_toml(cfg))?
@@ -116,7 +116,7 @@ test "numeric TOML settings clamp to safe ranges and reject NaN or infinity" {
     assert high.terminal.scrollback_lines == 1000000
 
     let nonfinite = parse_toml("[appearance]\nfont_size=nan\nline_height_ratio=inf\nwindow_padding=-inf\nalt_screen_padding=nan\n[window]\nwidth=inf\nheight=nan")
-    let def = VeinConfig {}
+    let def = RedlineConfig {}
     assert nonfinite.appearance.font_size == def.appearance.font_size
     assert nonfinite.appearance.line_height_ratio == def.appearance.line_height_ratio
     assert nonfinite.appearance.window_padding == def.appearance.window_padding
@@ -126,7 +126,7 @@ test "numeric TOML settings clamp to safe ranges and reject NaN or infinity" {
 }
 
 test "cli parser supports --flag=value syntax and validates values" {
-    let cli = parse_cli_args(["vein", "--cwd=C:/a=b", "--shell=pwsh.exe", "--position=10,20.5", "--theme=light", "--startup-bench"])
+    let cli = parse_cli_args(["redline", "--cwd=C:/a=b", "--shell=pwsh.exe", "--position=10,20.5", "--theme=light", "--startup-bench"])
     assert cli.cwd == .Some("C:/a=b")
     assert cli.shell == .Some("pwsh.exe")
     assert cli.position == .Some((10.0, 20.5))
@@ -139,22 +139,22 @@ test "cli parser supports --flag=value syntax and validates values" {
 }
 
 test "cli parser warns on unknown flags and trailing value flags missing values" {
-    let unknown = parse_cli_args(["vein", "--unknown", "--foo=bar"])
+    let unknown = parse_cli_args(["redline", "--unknown", "--foo=bar"])
     assert unknown.warnings.len() == 2
     assert unknown.warnings[0].contains("--unknown")
     assert unknown.warnings[1].contains("--foo")
 
     for flag in ["--cwd", "--shell", "--position", "--theme"] {
-        let cli = parse_cli_args(["vein", flag.clone()])
+        let cli = parse_cli_args(["redline", flag.clone()])
         assert cli.warnings.len() == 1
         assert cli.warnings[0].contains(flag)
     }
 
-    let runner_flags = parse_cli_args(["vein", "--verify-script", "--bench-exit", "--startup-bench"])
+    let runner_flags = parse_cli_args(["redline", "--verify-script", "--bench-exit", "--startup-bench"])
     assert runner_flags.startup_bench
     assert runner_flags.warnings.is_empty()
 
-    let missing_mid = parse_cli_args(["vein", "--startup-bench", "--bench-exit", "--shell", "cmd.exe", "--cwd", "--theme=light", "--unknown"])
+    let missing_mid = parse_cli_args(["redline", "--startup-bench", "--bench-exit", "--shell", "cmd.exe", "--cwd", "--theme=light", "--unknown"])
     assert missing_mid.startup_bench
     assert missing_mid.shell == .Some("cmd.exe")
     assert missing_mid.cwd == .None
@@ -163,7 +163,7 @@ test "cli parser warns on unknown flags and trailing value flags missing values"
     assert missing_mid.warnings[0].contains("--cwd")
     assert missing_mid.warnings[1].contains("--unknown")
 
-    let empty_eq = parse_cli_args(["vein", "--cwd=", "--shell=", "--theme=bad", "--position", "bad", "--bogus"])
+    let empty_eq = parse_cli_args(["redline", "--cwd=", "--shell=", "--theme=bad", "--position", "bad", "--bogus"])
     assert empty_eq.cwd == .None && empty_eq.shell == .None && empty_eq.theme == .None && empty_eq.position == .None
     assert empty_eq.warnings.len() == 5
     assert empty_eq.warnings[0].contains("--cwd")
@@ -172,11 +172,11 @@ test "cli parser warns on unknown flags and trailing value flags missing values"
 
 test "validate_cwd accepts existing directories and rejects missing paths or files" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("vein-cwd")?
+        let tmp = std.r#test.TempDir.with_prefix("redline-cwd")?
         defer { tmp.close_quiet() }
         let root = tmp.path()
         assert validate_cwd(root) == .None
-        let missing = "$root/does-not-exist-vein"
+        let missing = "$root/does-not-exist-redline"
         let missing_err = validate_cwd(missing)
         assert missing_err is .Some(_)
         if missing_err is .Some(msg) { assert msg.contains("--cwd") && msg.contains("does not exist") }
@@ -190,7 +190,7 @@ test "validate_cwd accepts existing directories and rejects missing paths or fil
 
 test "validate_shell accepts valid executables and rejects missing shells or directories" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("vein-shell")?
+        let tmp = std.r#test.TempDir.with_prefix("redline-shell")?
         defer { tmp.close_quiet() }
         let root = tmp.path()
         let dir_err = validate_shell(root)
@@ -208,7 +208,7 @@ test "validate_shell accepts valid executables and rejects missing shells or dir
         if non_exec_err is .Some(msg) { assert msg.contains("not a runnable executable") }
         let bare_non_exec = validate_shell("package.blood")
         assert bare_non_exec is .Some(_)
-        let missing_cmd = validate_shell("vein-missing-shell-987654.exe")
+        let missing_cmd = validate_shell("redline-missing-shell-987654.exe")
         assert missing_cmd is .Some(_)
         if missing_cmd is .Some(msg) { assert msg.contains("PATH") }
         let known = if std.os.target_os() == 2u8 { "cmd.exe" } else { "sh" }
@@ -232,7 +232,7 @@ test "directory names distinguish home and descendants" {
 
 test "sample launch config preserves edits and ignores malformed files" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("vein-launch")?
+        let tmp = std.r#test.TempDir.with_prefix("redline-launch")?
         defer { tmp.close_quiet() }
         let dir = std.path.join(tmp.path(), "configs")
         assert load_launch_configs_in(dir).is_empty()
@@ -291,7 +291,7 @@ test "config minimal legacy settings retain new defaults" {
 }
 
 test "config appearance sidebar bottom bar and terminal round trip" {
-    let cfg = VeinConfig {}
+    let cfg = RedlineConfig {}
     cfg.appearance.compact_mode = true
     cfg.appearance.show_block_dividers = false
     cfg.appearance.show_tab_indicators = false

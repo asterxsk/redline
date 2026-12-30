@@ -25,7 +25,7 @@ jobs:
             'CODE_OF_CONDUCT.md',
             'SECURITY.md',
             'CHANGELOG.md',
-            'installer/vein.iss',
+            'installer/redline.iss',
             'scripts/build-installer.ps1'
           )
           foreach ($f in $required) {
@@ -42,11 +42,11 @@ jobs:
             if (Test-Path $fallback) { $iscc = $fallback }
           }
           if ($iscc) {
-            $content = Get-Content -LiteralPath 'installer/vein.iss' -Raw
-            if ($content -notmatch 'AppName=Vein' -or $content -notmatch 'vein\.exe') {
-              throw 'installer/vein.iss failed basic sanity check'
+            $content = Get-Content -LiteralPath 'installer/redline.iss' -Raw
+            if ($content -notmatch 'AppName=Redline' -or $content -notmatch 'redline\.exe') {
+              throw 'installer/redline.iss failed basic sanity check'
             }
-            Write-Host "Inno Setup available ($iscc) and installer/vein.iss verified."
+            Write-Host "Inno Setup available ($iscc) and installer/redline.iss verified."
           } else {
             Write-Host "Inno Setup not present on runner; skipped ISCC probe."
           }

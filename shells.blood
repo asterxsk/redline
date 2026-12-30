@@ -1,4 +1,4 @@
-namespace vein.shells
+namespace redline.shells
 
 @derive(Copy, Eq, Show)
 pub enum ShellKind { Default, PowerShell, WindowsPowerShell, GitBash, Cmd, Wsl }
@@ -10,7 +10,7 @@ pub struct ShellProfile {
     pub program: str,
 }
 
-pub fn shell_icon(kind: ShellKind) -> vein.icons.IconId {
+pub fn shell_icon(kind: ShellKind) -> redline.icons.IconId {
     if is_powershell_kind(kind) { return .PowerShell }
     if kind == .GitBash { return .GitBash }
     .Terminal

@@ -1,8 +1,8 @@
-# Vein
+# Redline
 
 A fast, focused, native desktop terminal emulator written in the [Blood](https://blood-lang.org) programming language.
 
-Vein implements concrete terminal features only — tabs, recursive split panes, synchronized input, command blocks, pane- and block-scoped Find, smart and rectangular selection, clickable links, and modern VT/xterm + ConPTY emulation — with zero cloud accounts, AI sidebars, telemetry, or non-terminal bloat.
+Redline implements concrete terminal features only — tabs, recursive split panes, synchronized input, command blocks, pane- and block-scoped Find, smart and rectangular selection, clickable links, and modern VT/xterm + ConPTY emulation — with zero cloud accounts, AI sidebars, telemetry, or non-terminal bloat.
 
 ## Features
 
@@ -13,7 +13,7 @@ Vein implements concrete terminal features only — tabs, recursive split panes,
 - **Pane- & Block-Scoped Find:** Floating top-right incremental literal (Unicode case-folding) and regex search, match counter, clean `Block` scope pill, undo history, and keyboard/mouse query editing while keeping global workspace shortcuts active.
 - **Modern Terminal Emulation:** 256-color and 24-bit truecolor, Unicode wide characters and grapheme clusters, Nerd Font glyph support, `DECSCUSR` cursor shapes & blink, alternate screen (`?1049h/l`) with primary buffer restoration, bracketed paste (`?2004h/l`), Kitty keyboard protocol progressive enhancement, and SGR mouse reporting with `Shift` bypass.
 - **OSC Protocols & Links:** OSC 0/2 tab and OS window titles, OSC 7 working directory tracking, OSC 8 hyperlinks, write-only OSC 52 clipboard (read queries rejected by default), hover preview pill, and `Ctrl+Click` for URLs and absolute/relative file paths.
-- **Themes & Configuration:** Built-in Dark and Light themes with WCAG AA/AAA contrast enforcement and persistent TOML configuration (`%LOCALAPPDATA%\vein\config\settings.toml` on Windows; `$XDG_CONFIG_HOME/vein/settings.toml` or `~/.config/vein/settings.toml` on Unix).
+- **Themes & Configuration:** Built-in Dark and Light themes with WCAG AA/AAA contrast enforcement and persistent TOML configuration (`%LOCALAPPDATA%\redline\config\settings.toml` on Windows; `$XDG_CONFIG_HOME/redline/settings.toml` or `~/.config/redline/settings.toml` on Unix).
 
 ## Keyboard Shortcuts (Windows / Linux)
 
@@ -56,7 +56,7 @@ Vein implements concrete terminal features only — tabs, recursive split panes,
 ## CLI Options
 
 ```text
-vein.exe [OPTIONS]
+redline.exe [OPTIONS]
 
   --cwd <DIR>             Start shell in the specified working directory
   --shell <PATH|NAME>     Override the shell executable (e.g. pwsh, cmd.exe)
@@ -72,7 +72,7 @@ Invalid flags, values, paths, or non-executable shells print a clear diagnostic 
 
 ## Configuration
 
-Vein creates `settings.toml` on first launch at `%LOCALAPPDATA%\vein\config\settings.toml` (Windows) or `~/.config/vein/settings.toml` (Unix):
+Redline creates `settings.toml` on first launch at `%LOCALAPPDATA%\redline\config\settings.toml` (Windows) or `~/.config/redline/settings.toml` (Unix):
 
 ```toml
 [appearance]
@@ -115,7 +115,7 @@ blood lint
 blood build
 ```
 
-This produces `vein.exe` in the repository root.
+This produces `redline.exe` in the repository root.
 
 ### Build the Windows Installer
 
@@ -123,7 +123,7 @@ This produces `vein.exe` in the repository root.
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
 ```
 
-This compiles `installer\vein.iss` into `dist\Vein-Setup-<version>-x64.exe` with optional Start Menu shortcut, Desktop shortcut, user `PATH` registration, and Windows Explorer **"Open in Vein"** context menu integration.
+This compiles `installer\redline.iss` into `dist\Redline-Setup-<version>-x64.exe` with optional Start Menu shortcut, Desktop shortcut, user `PATH` registration, and Windows Explorer **"Open in Redline"** context menu integration.
 
 ## Contributing & Security
 
@@ -132,4 +132,4 @@ This compiles `installer\vein.iss` into `dist\Vein-Setup-<version>-x64.exe` with
 
 ## License
 
-Vein is licensed under the [MIT License](LICENSE).
+Redline is licensed under the [MIT License](LICENSE).

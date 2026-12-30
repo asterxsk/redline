@@ -1,4 +1,4 @@
-namespace vein.selection
+namespace redline.selection
 
 @derive(Copy, Eq)
 pub struct SelectionSpan {

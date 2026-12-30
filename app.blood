@@ -1,4 +1,4 @@
-namespace vein.app
+namespace redline.app
 
 priv const SIDEBAR_ROW_H: f32 = 24.8
 priv const SIDEBAR_BOTTOM_PAD: f32 = 12.0
@@ -21,7 +21,7 @@ pub struct IconAtlas {
 pub struct ClosedSession {
     pub cwd: str,
     pub shell_program: Option<str>,
-    pub shell_kind: vein.shells.ShellKind,
+    pub shell_kind: redline.shells.ShellKind,
 }
 
 pub struct AppState {
@@ -34,15 +34,15 @@ pub struct AppState {
     ui_face: u8 = ui.FACE_MEDIUM, ui_semibold_face: u8 = ui.FACE_MEDIUM,
     symbol_face: u8 = ui.FACE_MEDIUM, icons: IconAtlas = IconAtlas {},
     window_action: WindowAction = .None, window_maximized: bool = false,
-    sidebar_open: bool, tree: vein.sidebar.FileTree,
+    sidebar_open: bool, tree: redline.sidebar.FileTree,
     tree_click: Option<u64> = .None, tree_parent: bool = false, tree_refresh: bool = false,
     toast: str = "", toast_until: u64 = 0,
-    clock_text: str, git_info: Option<vein.git.GitInfo> = .None,
+    clock_text: str, git_info: Option<redline.git.GitInfo> = .None,
     git_refresh: bool = false, git_due: u64 = 0,
     home_dir: str = "",
-    shells: Vec<vein.shells.ShellProfile> = [],
-    worktrees: Vec<vein.git.WorktreeEntry> = [],
-    launch_configs: Vec<vein.config.LaunchConfig> = [],
+    shells: Vec<redline.shells.ShellProfile> = [],
+    worktrees: Vec<redline.git.WorktreeEntry> = [],
+    launch_configs: Vec<redline.config.LaunchConfig> = [],
     closed_sessions: Vec<ClosedSession> = [],
     popup: ActivePopup = .None,
     worktree_branch_input: str = "",
@@ -59,10 +59,10 @@ pub struct AppState {
     cwd_width: f32 = 0.0, git_width: f32 = 0.0, clock_width: f32 = 0.0,
     title_widths: Vec<f32> = [],
     shortcut_widths: Vec<(str, f32)> = [],
-    config: vein.config.VeinConfig,
-    persisted_config: vein.config.VeinConfig,
-    theme: vein.theme.VeinTheme,
-    layout: vein.layout.WorkspaceLayout, sessions: Vec<vein.session.PaneSession>,
+    config: redline.config.RedlineConfig,
+    persisted_config: redline.config.RedlineConfig,
+    theme: redline.theme.RedlineTheme,
+    layout: redline.layout.WorkspaceLayout, sessions: Vec<redline.session.PaneSession>,
     mono_face: u8 = ui.FACE_MONO, bold_face: u8 = ui.FACE_MONO,
     italic_face: u8 = ui.FACE_MONO, bold_italic_face: u8 = ui.FACE_MONO,
     cell_w_ratio: f32 = 0.60, ascent_ratio: f32 = 1.02, descent_ratio: f32 = 0.30,
@@ -72,10 +72,10 @@ pub struct AppState {
     live: bool, width: f32, height: f32, x: f32 = 0.0, y: f32 = 0.0,
     tracker: ui.terminal.InputTracker, paste_requested: bool = false,
     dirty: bool = true, captured_pane: Option<u64> = .None,
-    dragging_split: Option<vein.layout.SplitDivider> = .None,
-    hovered_divider: Option<vein.layout.SplitDivider> = .None,
+    dragging_split: Option<redline.layout.SplitDivider> = .None,
+    hovered_divider: Option<redline.layout.SplitDivider> = .None,
     current_cursor: ui.PointerCursor = .Default,
-    window_title_cache: str = "Vein",
+    window_title_cache: str = "Redline",
     find_last_click_ns: u64 = 0,
     find_last_click_x: f32 = 0.0,
     find_dragging: bool = false,
@@ -86,18 +86,18 @@ pub struct AppState {
 }
 
 pub fn window_title(a: AppState) -> str {
-    if vein.layout.active_is_settings(a.layout) { return "Settings — Vein" }
+    if redline.layout.active_is_settings(a.layout) { return "Settings — Redline" }
     let i = index(a, active(a))
     if i < a.sessions.len() {
         let s = a.sessions[i]
         let raw = s.title.trim()
         if !raw.is_empty() {
-            if !is_shell_exe_title(raw) { return "$raw — Vein" }
+            if !is_shell_exe_title(raw) { return "$raw — Redline" }
             let clean = tab_title(s, a.home_dir)
-            if !clean.is_empty() { return "$clean — Vein" }
+            if !clean.is_empty() { return "$clean — Redline" }
         }
     }
-    "Vein"
+    "Redline"
 }
 
 priv fn clear_custom_hover(mut a: AppState) {
@@ -117,7 +117,7 @@ priv fn index(a: AppState,id: u64) -> u64 {
 }
 
 priv fn active_session_idx(a: AppState) -> u64 {
-    if !vein.layout.active_is_settings(a.layout) { return index(a,active(a)) }
+    if !redline.layout.active_is_settings(a.layout) { return index(a,active(a)) }
     if !a.sessions.is_empty() { 0u64 } else { a.sessions.len() }
 }
 
@@ -127,23 +127,23 @@ priv fn current_dir(a: AppState) -> str {
 }
 
 priv fn create_tab(mut a: AppState) {
-    let _ = vein.layout.new_tab(mut a.layout, vein.layout.NewTabOptions { after_current: a.config.terminal.new_tab_placement == .AfterCurrent, inherit_group: a.config.appearance.preserve_tab_group_color })
+    let _ = redline.layout.new_tab(mut a.layout, redline.layout.NewTabOptions { after_current: a.config.terminal.new_tab_placement == .AfterCurrent, inherit_group: a.config.appearance.preserve_tab_group_color })
 }
 
-priv fn add_with(mut a: AppState, cwd: str, shell_program: Option<str>, shell_kind: vein.shells.ShellKind) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
-    let s = vein.session.new(active(a), a.config, cwd)
+priv fn add_with(mut a: AppState, cwd: str, shell_program: Option<str>, shell_kind: redline.shells.ShellKind) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    let s = redline.session.new(active(a), a.config, cwd)
     if shell_kind != .Default {
         s.shell_kind = shell_kind
-        s.is_powershell = vein.shells.is_powershell_kind(shell_kind)
+        s.is_powershell = redline.shells.is_powershell_kind(shell_kind)
     } else if shell_program is .Some(p) {
-        s.shell_kind = vein.shells.classify_shell(p)
-        s.is_powershell = vein.shells.is_powershell_kind(s.shell_kind)
+        s.shell_kind = redline.shells.classify_shell(p)
+        s.is_powershell = redline.shells.is_powershell_kind(s.shell_kind)
     }
     if shell_program is .Some(p) { s.shell_program = .Some(p.clone()) }
     if a.live {
-        try { vein.session.launch(mut s, shell_program)? }
+        try { redline.session.launch(mut s, shell_program)? }
         catch { std.sys.IoError { .. } => {
-            vein.session.feed(mut s, "Vein could not start the shell. Check shell and working directory.", 0)
+            redline.session.feed(mut s, "Redline could not start the shell. Check shell and working directory.", 0)
             s.exited = true
         } }
     }
@@ -152,25 +152,25 @@ priv fn add_with(mut a: AppState, cwd: str, shell_program: Option<str>, shell_ki
 
 priv fn add(mut a: AppState, cwd: str) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     let sh = a.config.terminal.shell.clone()
-    let kind: vein.shells.ShellKind = if sh is .Some(p) { vein.shells.classify_shell(p) } else { .Default }
+    let kind: redline.shells.ShellKind = if sh is .Some(p) { redline.shells.classify_shell(p) } else { .Default }
     add_with(mut a, cwd, sh, kind)
 }
 
-pub fn open_tab_with(mut a: AppState, cwd: str, shell_program: Option<str>, shell_kind: vein.shells.ShellKind) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+pub fn open_tab_with(mut a: AppState, cwd: str, shell_program: Option<str>, shell_kind: redline.shells.ShellKind) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     clear_custom_hover(mut a)
     create_tab(mut a)
     add_with(mut a, cwd, shell_program, shell_kind)
     a.dirty = true
 }
 
-pub fn new(cfg: vein.config.VeinConfig, cli: vein.config.CliArgs, live: bool, now: u64) -> AppState needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+pub fn new(cfg: redline.config.RedlineConfig, cli: redline.config.CliArgs, live: bool, now: u64) -> AppState needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     let config = cfg.clone()
     config.appearance.theme = cli.theme.unwrap_or(cfg.appearance.theme)
-    let theme = vein.theme.VeinTheme.for_kind(config.appearance.theme)
-    let home = vein.config.env_home_dir().unwrap_or("").replace("\\", "/")
-    let a = AppState { clock_text: vein.git.format_hhmm(0,0), sidebar_open: cli.sidebar || (cfg.sidebar.enabled && cfg.sidebar.open_on_startup),
-        username_text: vein.config.env_username(), hostname_text: vein.config.env_hostname(), tree: vein.sidebar.FileTree.empty(), home_dir: home.clone(), config: move config, persisted_config: cfg.clone(), theme,
-        layout: vein.layout.WorkspaceLayout.new(), sessions: Vec.new_linear<vein.session.PaneSession>(),
+    let theme = redline.theme.RedlineTheme.for_kind(config.appearance.theme)
+    let home = redline.config.env_home_dir().unwrap_or("").replace("\\", "/")
+    let a = AppState { clock_text: redline.git.format_hhmm(0,0), sidebar_open: cli.sidebar || (cfg.sidebar.enabled && cfg.sidebar.open_on_startup),
+        username_text: redline.config.env_username(), hostname_text: redline.config.env_hostname(), tree: redline.sidebar.FileTree.empty(), home_dir: home.clone(), config: move config, persisted_config: cfg.clone(), theme,
+        layout: redline.layout.WorkspaceLayout.new(), sessions: Vec.new_linear<redline.session.PaneSession>(),
         font_size: cfg.appearance.font_size, default_font_size: cfg.appearance.font_size,
         focus_pane_on_hover: cfg.appearance.focus_pane_on_hover,
         dim_inactive_panes: cfg.appearance.dim_inactive_panes, startup_bench: cli.startup_bench,
@@ -187,21 +187,21 @@ pub fn new(cfg: vein.config.VeinConfig, cli: vein.config.CliArgs, live: bool, no
 
 priv fn remove(mut a: AppState, ids: Vec<u64>) needs { pty.PtySys, std.os.Libc } {
     if ids.is_empty() { return }
-    let old = std.mem.replace(mut a.sessions,Vec.new_linear<vein.session.PaneSession>())
+    let old = std.mem.replace(mut a.sessions,Vec.new_linear<redline.session.PaneSession>())
     Vec.drain_with(move old) { move s =>
         if ids.contains(s.pane_id) {
             if a.closed_sessions.len() >= 16 { let _ = a.closed_sessions.try_remove(0) }
             a.closed_sessions.push(ClosedSession { cwd: s.cwd.clone(), shell_program: s.shell_program.clone(), shell_kind: s.shell_kind })
-            vein.session.close(move s)
+            redline.session.close(move s)
         } else { a.sessions.push_linear(move s) }
     }
 }
 
 pub fn close(move a: AppState) needs { pty.PtySys, std.os.Libc } {
-    Vec.drain_with(move a.sessions) { move s => vein.session.close(move s) }
+    Vec.drain_with(move a.sessions) { move s => redline.session.close(move s) }
 }
 
-priv fn scroll(mut s: vein.session.PaneSession,target: vt.ScrollTarget) {
+priv fn scroll(mut s: redline.session.PaneSession,target: vt.ScrollTarget) {
     s.custom_hover = .None
     s.pane.term.scroll(target)
     s.pane.snap_dirty = true
@@ -209,22 +209,22 @@ priv fn scroll(mut s: vein.session.PaneSession,target: vt.ScrollTarget) {
     s.pane.dirty = true
 }
 
-priv fn offset(mut s: vein.session.PaneSession, target: Option<u64>) {
+priv fn offset(mut s: redline.session.PaneSession, target: Option<u64>) {
     if target is .Some(n) {
         scroll(mut s,.Bottom)
         scroll(mut s,.Delta(n.to_i64()))
     }
 }
 
-priv fn find(mut s: vein.session.PaneSession, step: i64) {
+priv fn find(mut s: redline.session.PaneSession, step: i64) {
     let alt = s.pane.term.is_alt_screen()
     if step == 0 {
         if !alt { scroll(mut s,.Bottom) }
-        vein.find.search_terminal(mut s.find,s.pane.term)
-    } else if step > 0 { vein.find.next(mut s.find) } else { vein.find.prev(mut s.find) }
+        redline.find.search_terminal(mut s.find,s.pane.term)
+    } else if step > 0 { redline.find.next(mut s.find) } else { redline.find.prev(mut s.find) }
     let rows = s.pane.term.rows()
     let total = if alt { rows } else { s.pane.term.scrollback_len()+rows }
-    let target = vein.find.scroll_offset_for_active(s.find,total,rows)
+    let target = redline.find.scroll_offset_for_active(s.find,total,rows)
     if !alt { offset(mut s,target) }
 }
 
@@ -240,20 +240,20 @@ priv fn trim_trailing_blank_lines(text: str) -> str {
     out
 }
 
-priv fn extract_block(s: vein.session.PaneSession, b: vein.blocks.Block, output: bool) -> str {
+priv fn extract_block(s: redline.session.PaneSession, b: redline.blocks.Block, output: bool) -> str {
     let block = b.clone()
     if !s.blocks.marked_osc133 {
         if block.end_row is .None {
-            let cur = vein.session.cursor_row(s)
+            let cur = redline.session.cursor_row(s)
             let start = if output { block.output_start_row.unwrap_or(block.prompt_row) } else { block.prompt_row }
             block.end_row = .Some(if cur > start { cur - 1 } else { cur })
         }
-        return trim_trailing_blank_lines(vein.blocks.extract_terminal_text(s.pane.term, block, output))
+        return trim_trailing_blank_lines(redline.blocks.extract_terminal_text(s.pane.term, block, output))
     }
-    vein.blocks.extract_terminal_text(s.pane.term, block, output)
+    redline.blocks.extract_terminal_text(s.pane.term, block, output)
 }
 
-priv fn copy_text(s: vein.session.PaneSession, output: bool) -> str {
+priv fn copy_text(s: redline.session.PaneSession, output: bool) -> str {
     if !output {
         if s.rect_sel is .Some(r) {
             let term = s.pane.term.clone()
@@ -275,7 +275,7 @@ priv fn copy_text(s: vein.session.PaneSession, output: bool) -> str {
         }
         return ""
     }
-    if vein.blocks.selected_block(s.blocks) is .Some(b) {
+    if redline.blocks.selected_block(s.blocks) is .Some(b) {
         if !output || b.output_start_row is .Some(_) {
             return extract_block(s,b,output)
         }
@@ -291,7 +291,7 @@ priv fn copy_text(s: vein.session.PaneSession, output: bool) -> str {
     ""
 }
 
-priv fn pane_action(mut s: vein.session.PaneSession, action: vein.keybinds.VeinAction, now: u64) needs { pty.PtySys, std.os.Libc } {
+priv fn pane_action(mut s: redline.session.PaneSession, action: redline.keybinds.RedlineAction, now: u64) needs { pty.PtySys, std.os.Libc } {
     let rows = s.pane.term.rows()
     let alt = s.pane.term.is_alt_screen()
     let total = if alt { rows } else { rows+s.pane.term.scrollback_len() }
@@ -300,15 +300,15 @@ priv fn pane_action(mut s: vein.session.PaneSession, action: vein.keybinds.VeinA
             s.find.open = true
             let prefill = if s.pane.selection is .Some(_) { s.pane.term.selected_text() } else { "" }
             if !prefill.is_empty() && !prefill.contains("\n") && !prefill.contains("\r") && prefill.len() <= 256 {
-                vein.find.set_query(mut s.find, prefill)
-                vein.find.select_all(mut s.find)
+                redline.find.set_query(mut s.find, prefill)
+                redline.find.select_all(mut s.find)
             } else if !s.find.query.is_empty() {
-                vein.find.select_all(mut s.find)
+                redline.find.select_all(mut s.find)
             } else {
-                vein.find.clear_selection(mut s.find)
+                redline.find.clear_selection(mut s.find)
                 s.find.cursor = 0
             }
-            s.find.block_range = if !alt && vein.blocks.selected_block(s.blocks) is .Some(b) {
+            s.find.block_range = if !alt && redline.blocks.selected_block(s.blocks) is .Some(b) {
                 .Some((b.prompt_row,b.end_row.unwrap_or(total-1)))
             } else { .None }
             find(mut s,0)
@@ -318,18 +318,18 @@ priv fn pane_action(mut s: vein.session.PaneSession, action: vein.keybinds.VeinA
             else {
                 s.selected_cleared = false
                 s.block_filter_active = false
-                vein.blocks.clear_selection(mut s.blocks)
+                redline.blocks.clear_selection(mut s.blocks)
                 s.rect_sel = .None
                 s.pane.term.clear_selection()
                 s.pane.selection = .None
-                vein.session.input(mut s,.CloseOverlay,now)
+                redline.session.input(mut s,.CloseOverlay,now)
             }
         }
         .Copy | .CopyBlockOutput => {
             let text = copy_text(s,action == .CopyBlockOutput)
             if !text.is_empty() { s.clipboard = .Some(move text) }
         }
-        .ClearBlocks => vein.session.clear_blocks(mut s,now)
+        .ClearBlocks => redline.session.clear_blocks(mut s,now)
         .ScrollPageUp => scroll(mut s,.PageUp)
         .ScrollPageDown => scroll(mut s,.PageDown)
         .ScrollToTop => scroll(mut s,.Top)
@@ -342,17 +342,17 @@ priv fn pane_action(mut s: vein.session.PaneSession, action: vein.keybinds.VeinA
                     scroll(mut s,.Bottom)
                     return
                 } else if (s.blocks.selected == .Some(0) || only_prompt) && s.cleared_block is .Some(_) {
-                    vein.blocks.clear_selection(mut s.blocks)
+                    redline.blocks.clear_selection(mut s.blocks)
                     s.selected_cleared = true
                     scroll(mut s,.Bottom)
                     return
                 } else {
                     s.selected_cleared = false
-                    let _ = vein.blocks.select_above(mut s.blocks)
+                    let _ = redline.blocks.select_above(mut s.blocks)
                 }
             }
             if s.selected_cleared { scroll(mut s,.Bottom); return }
-            let dest = vein.blocks.scroll_target_for_selected_top(s.blocks,total,rows)
+            let dest = redline.blocks.scroll_target_for_selected_top(s.blocks,total,rows)
             offset(mut s,dest)
         }
         .ScrollBlockBottom | .SelectBlockBelow => {
@@ -360,21 +360,21 @@ priv fn pane_action(mut s: vein.session.PaneSession, action: vein.keybinds.VeinA
                 if s.selected_cleared {
                     s.selected_cleared = false
                     let has_regular = !s.blocks.blocks.is_empty() && !(s.blocks.blocks.len() == 1 && s.blocks.at_prompt && s.blocks.blocks[0].end_row is .None)
-                    if has_regular { let _ = vein.blocks.select_index(mut s.blocks, 0) }
+                    if has_regular { let _ = redline.blocks.select_index(mut s.blocks, 0) }
                 } else {
-                    let _ = vein.blocks.select_below(mut s.blocks)
+                    let _ = redline.blocks.select_below(mut s.blocks)
                 }
             }
             if s.selected_cleared { scroll(mut s,.Bottom); return }
-            let dest = vein.blocks.scroll_target_for_selected_bottom(s.blocks,total,rows)
+            let dest = redline.blocks.scroll_target_for_selected_bottom(s.blocks,total,rows)
             offset(mut s,dest)
         }
         _ => {}
     }
 }
 
-pub fn dispatch(mut a: AppState, action: vein.keybinds.VeinAction, now: u64) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
-    let settings = vein.layout.active_is_settings(a.layout)
+pub fn dispatch(mut a: AppState, action: redline.keybinds.RedlineAction, now: u64) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    let settings = redline.layout.active_is_settings(a.layout)
     let i = active_session_idx(a)
     if settings {
         if !is_find_global_action(action) || action == .SplitRight || action == .SplitDown || action == .ToggleSyncInputs || action == .ToggleMaximizePane { return }
@@ -387,23 +387,23 @@ pub fn dispatch(mut a: AppState, action: vein.keybinds.VeinAction, now: u64) nee
                 else if a.config.terminal.startup_dir == .Custom && !a.config.terminal.custom_startup_dir.trim().is_empty() { a.config.terminal.custom_startup_dir.clone() }
                 else { a.home_dir.clone() }
             if action == .NewTab { create_tab(mut a) }
-            else { let _ = vein.layout.split_active(mut a.layout,if action == .SplitRight { .Horizontal } else { .Vertical }) }
+            else { let _ = redline.layout.split_active(mut a.layout,if action == .SplitRight { .Horizontal } else { .Vertical }) }
             add(mut a,cwd)
         }
         .CloseActivePane => {
             clear_custom_hover(mut a)
-            let result = vein.layout.close_active_pane(mut a.layout)
+            let result = redline.layout.close_active_pane(mut a.layout)
             remove(mut a,result.removed)
         }
-        .SelectTab(n) => { clear_custom_hover(mut a); vein.layout.select_tab(mut a.layout,n) }
-        .SelectLastTab => { clear_custom_hover(mut a); vein.layout.select_last_tab(mut a.layout) }
-        .NextTab => { clear_custom_hover(mut a); vein.layout.cycle_tab(mut a.layout,1) }
-        .PrevTab => { clear_custom_hover(mut a); vein.layout.cycle_tab(mut a.layout,-1) }
-        .NextPane => { clear_custom_hover(mut a); vein.layout.cycle_pane(mut a.layout,1) }
-        .PrevPane => { clear_custom_hover(mut a); vein.layout.cycle_pane(mut a.layout,-1) }
-        .MoveTabLeft => vein.layout.move_tab_left(mut a.layout)
-        .MoveTabRight => vein.layout.move_tab_right(mut a.layout)
-        .ToggleMaximizePane => { clear_custom_hover(mut a); vein.layout.toggle_maximize_pane(mut a.layout) }
+        .SelectTab(n) => { clear_custom_hover(mut a); redline.layout.select_tab(mut a.layout,n) }
+        .SelectLastTab => { clear_custom_hover(mut a); redline.layout.select_last_tab(mut a.layout) }
+        .NextTab => { clear_custom_hover(mut a); redline.layout.cycle_tab(mut a.layout,1) }
+        .PrevTab => { clear_custom_hover(mut a); redline.layout.cycle_tab(mut a.layout,-1) }
+        .NextPane => { clear_custom_hover(mut a); redline.layout.cycle_pane(mut a.layout,1) }
+        .PrevPane => { clear_custom_hover(mut a); redline.layout.cycle_pane(mut a.layout,-1) }
+        .MoveTabLeft => redline.layout.move_tab_left(mut a.layout)
+        .MoveTabRight => redline.layout.move_tab_right(mut a.layout)
+        .ToggleMaximizePane => { clear_custom_hover(mut a); redline.layout.toggle_maximize_pane(mut a.layout) }
         .ToggleSidebar => { if a.config.sidebar.enabled {
             a.sidebar_open = !a.sidebar_open
             if a.sidebar_open { a.tree_refresh = true }
@@ -419,7 +419,7 @@ pub fn dispatch(mut a: AppState, action: vein.keybinds.VeinAction, now: u64) nee
                     state
                 } else { false }
             } else {
-                vein.blocks.toggle_selected_bookmark(mut a.sessions[i].blocks)
+                redline.blocks.toggle_selected_bookmark(mut a.sessions[i].blocks)
             }
             a.toast = if marked { "Block bookmarked" } else { "Bookmark removed" }
             a.toast_until = now + 1800000000u64
@@ -439,20 +439,20 @@ pub fn dispatch(mut a: AppState, action: vein.keybinds.VeinAction, now: u64) nee
             a.popup = .None
             clear_custom_hover(mut a)
             if settings && a.layout.tabs.len() > 1 {
-                let _ = vein.layout.close_tab(mut a.layout,a.layout.active_tab)
+                let _ = redline.layout.close_tab(mut a.layout,a.layout.active_tab)
             } else { open_settings_page(mut a,.Appearance) }
         }
         .CloseOverlay => {
             if !(a.popup is .None) { a.popup = .None }
             else { pane_action(mut a.sessions[i], action, now) }
         }
-        .ToggleSyncInputs => { let _ = vein.layout.toggle_sync_inputs(mut a.layout)
+        .ToggleSyncInputs => { let _ = redline.layout.toggle_sync_inputs(mut a.layout)
             a.toast = if a.layout.tabs[a.layout.active_tab].sync_inputs { "Synchronized inputs enabled in this tab. Press Ctrl+Alt+I to undo." } else { "Synchronized inputs disabled." }
             a.toast_until = now+3500000000u64 }
-        .FocusPaneLeft => { clear_custom_hover(mut a); vein.layout.navigate_pane(mut a.layout,.Left) }
-        .FocusPaneRight => { clear_custom_hover(mut a); vein.layout.navigate_pane(mut a.layout,.Right) }
-        .FocusPaneUp => { clear_custom_hover(mut a); vein.layout.navigate_pane(mut a.layout,.Up) }
-        .FocusPaneDown => { clear_custom_hover(mut a); vein.layout.navigate_pane(mut a.layout,.Down) }
+        .FocusPaneLeft => { clear_custom_hover(mut a); redline.layout.navigate_pane(mut a.layout,.Left) }
+        .FocusPaneRight => { clear_custom_hover(mut a); redline.layout.navigate_pane(mut a.layout,.Right) }
+        .FocusPaneUp => { clear_custom_hover(mut a); redline.layout.navigate_pane(mut a.layout,.Up) }
+        .FocusPaneDown => { clear_custom_hover(mut a); redline.layout.navigate_pane(mut a.layout,.Down) }
         .ZoomIn => {
             if a.font_size < 72.0 {
                 let next = a.font_size + 1.0
@@ -480,24 +480,24 @@ pub fn dispatch(mut a: AppState, action: vein.keybinds.VeinAction, now: u64) nee
 
 pub fn paste(mut a: AppState,text: str) needs { pty.PtySys, std.os.Libc } {
     a.paste_requested = false
-    if vein.layout.active_is_settings(a.layout) || a.layout.tabs.is_empty() { return }
+    if redline.layout.active_is_settings(a.layout) || a.layout.tabs.is_empty() { return }
     let current = index(a,active(a))
     if a.sessions[current].find.open {
         insert_query(mut a.sessions[current].find,text)
         find(mut a.sessions[current],0)
         return
     }
-    for id in vein.layout.input_target_panes(a.layout) {
+    for id in redline.layout.input_target_panes(a.layout) {
         let i = index(a,id)
-        vein.session.write_paste(mut a.sessions[i],text)
+        redline.session.write_paste(mut a.sessions[i],text)
     }
 }
 
-priv fn insert_query(mut state: vein.find.FindState, text: str) {
-    vein.find.insert_at_cursor(mut state, text)
+priv fn insert_query(mut state: redline.find.FindState, text: str) {
+    redline.find.insert_at_cursor(mut state, text)
 }
 
-priv fn find_key(mut s: vein.session.PaneSession, ev: ui.engine.HostEvent, ime: str) {
+priv fn find_key(mut s: redline.session.PaneSession, ev: ui.engine.HostEvent, ime: str) {
     let mods = ui.terminal.mods_from_host(ev.mods)
     if ev.kind == ui.engine.EV_TEXT && ev.b >= 32 && !mods.ctrl && !mods.alt {
         insert_query(mut s.find, std.text.from_scalar(ev.b.to_u32()))
@@ -506,32 +506,32 @@ priv fn find_key(mut s: vein.session.PaneSession, ev: ui.engine.HostEvent, ime: 
         let key = ui.terminal.key_from_host(ev.a, mods)
         if key == .Some(.Escape) { s.find.open = false; return }
         if key == .Some(.Left) {
-            if mods.ctrl { vein.find.move_word_left(mut s.find, mods.shift) }
-            else { vein.find.move_left(mut s.find, mods.shift) }
+            if mods.ctrl { redline.find.move_word_left(mut s.find, mods.shift) }
+            else { redline.find.move_left(mut s.find, mods.shift) }
             return
         }
         if key == .Some(.Right) {
-            if mods.ctrl { vein.find.move_word_right(mut s.find, mods.shift) }
-            else { vein.find.move_right(mut s.find, mods.shift) }
+            if mods.ctrl { redline.find.move_word_right(mut s.find, mods.shift) }
+            else { redline.find.move_right(mut s.find, mods.shift) }
             return
         }
-        if key == .Some(.Home) { vein.find.move_home(mut s.find, mods.shift); return }
-        if key == .Some(.End) { vein.find.move_end(mut s.find, mods.shift); return }
+        if key == .Some(.Home) { redline.find.move_home(mut s.find, mods.shift); return }
+        if key == .Some(.End) { redline.find.move_end(mut s.find, mods.shift); return }
         if mods.ctrl && !mods.alt && !mods.shift && (ev.a == 'a' || ev.a == 'A') {
-            vein.find.select_all(mut s.find)
+            redline.find.select_all(mut s.find)
             return
         }
         if mods.ctrl && !mods.alt && (ev.a == 'c' || ev.a == 'C') {
-            let text = vein.find.copy_text(s.find)
+            let text = redline.find.copy_text(s.find)
             if !text.is_empty() { s.clipboard = .Some(move text) }
             return
         }
         if mods.ctrl && !mods.alt && !mods.shift && (ev.a == 'z' || ev.a == 'Z') {
-            if vein.find.undo(mut s.find) { find(mut s, 0) }
+            if redline.find.undo(mut s.find) { find(mut s, 0) }
             return
         }
         if mods.ctrl && !mods.alt && !mods.shift && (ev.a == 'x' || ev.a == 'X') {
-            let text = vein.find.cut_text(mut s.find)
+            let text = redline.find.cut_text(mut s.find)
             if !text.is_empty() {
                 s.clipboard = .Some(move text)
                 find(mut s, 0)
@@ -539,20 +539,20 @@ priv fn find_key(mut s: vein.session.PaneSession, ev: ui.engine.HostEvent, ime: 
             return
         }
         if mods.ctrl && mods.shift && (ev.a == 'f' || ev.a == 'F') {
-            vein.find.select_all(mut s.find)
+            redline.find.select_all(mut s.find)
             return
         }
         if (key == .Some(.Enter) || key == .Some(.Tab)) && !mods.ctrl && !mods.alt { find(mut s, if mods.shift { -1 } else { 1 }); return }
         if mods.ctrl && !mods.alt && (ev.a == 'u' || ev.a == 'U') {
-            vein.find.clear_query(mut s.find)
+            redline.find.clear_query(mut s.find)
         } else if key == .Some(.Backspace) && mods.ctrl {
-            vein.find.delete_word_left(mut s.find)
+            redline.find.delete_word_left(mut s.find)
         } else if key == .Some(.Backspace) {
-            vein.find.backspace(mut s.find)
+            redline.find.backspace(mut s.find)
         } else if key == .Some(.Delete) && mods.ctrl && !mods.alt && !mods.shift {
-            vein.find.delete_word_right(mut s.find)
+            redline.find.delete_word_right(mut s.find)
         } else if key == .Some(.Delete) {
-            vein.find.delete_forward(mut s.find)
+            redline.find.delete_forward(mut s.find)
         } else if mods.alt && !mods.ctrl && !mods.shift && (ev.a == 99 || ev.a == 67) { s.find.case_sensitive = !s.find.case_sensitive }
         else if mods.alt && !mods.ctrl && !mods.shift && (ev.a == 114 || ev.a == 82) { s.find.use_regex = !s.find.use_regex }
         else { return }
@@ -560,7 +560,7 @@ priv fn find_key(mut s: vein.session.PaneSession, ev: ui.engine.HostEvent, ime: 
     find(mut s, 0)
 }
 
-priv fn is_find_global_action(action: vein.keybinds.VeinAction) -> bool {
+priv fn is_find_global_action(action: redline.keybinds.RedlineAction) -> bool {
     match action {
         .NewTab | .CloseActivePane | .SplitRight | .SplitDown
         | .NextTab | .PrevTab | .SelectTab(_) | .SelectLastTab
@@ -574,10 +574,10 @@ priv fn is_find_global_action(action: vein.keybinds.VeinAction) -> bool {
 
 priv fn keyboard(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     if popup_keyboard(mut a, ev) { return }
-    if vein.layout.active_is_settings(a.layout) {
+    if redline.layout.active_is_settings(a.layout) {
         if ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_KEY_UP {
-            let ctx = vein.keybinds.KeybindContext { has_selection: false, has_selected_block: false, overlay_open: false, in_alt_screen: false }
-            if vein.keybinds.resolve_host_key(ev.a,ui.terminal.mods_from_host(ev.mods),ctx) is .Some(action) && is_find_global_action(action) {
+            let ctx = redline.keybinds.KeybindContext { has_selection: false, has_selected_block: false, overlay_open: false, in_alt_screen: false }
+            if redline.keybinds.resolve_host_key(ev.a,ui.terminal.mods_from_host(ev.mods),ctx) is .Some(action) && is_find_global_action(action) {
                 if ev.kind == ui.engine.EV_KEY { dispatch(mut a,action,ev.t_ns) }
                 return
             }
@@ -589,9 +589,9 @@ priv fn keyboard(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.P
     if a.sessions[i].find.open {
         let fmods = ui.terminal.mods_from_host(ev.mods)
         if ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_KEY_UP {
-            let fctx = vein.keybinds.KeybindContext { has_selection: false, has_selected_block: false,
+            let fctx = redline.keybinds.KeybindContext { has_selection: false, has_selected_block: false,
                 overlay_open: true, in_alt_screen: a.sessions[i].pane.term.is_alt_screen() }
-            if vein.keybinds.resolve_host_key(ev.a, fmods, fctx) is .Some(action) {
+            if redline.keybinds.resolve_host_key(ev.a, fmods, fctx) is .Some(action) {
                 if is_find_global_action(action) {
                     if ev.kind == ui.engine.EV_KEY { dispatch(mut a, action, ev.t_ns) }
                     return
@@ -609,31 +609,31 @@ priv fn keyboard(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.P
     }
     let selected = a.sessions[i].pane.selection is .Some(_) || a.sessions[i].rect_sel is .Some(_)
     let block = a.sessions[i].blocks.selected is .Some(_) || a.sessions[i].selected_cleared
-    let ctx = vein.keybinds.KeybindContext { has_selection: selected, has_selected_block: block,
+    let ctx = redline.keybinds.KeybindContext { has_selection: selected, has_selected_block: block,
         overlay_open: selected || block || !(a.popup is .None) || !(a.sessions[i].pane.overlay is .None), in_alt_screen: a.sessions[i].pane.term.is_alt_screen() }
     let mods = ui.terminal.mods_from_host(ev.mods)
     if ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_KEY_UP {
-        if vein.keybinds.resolve_host_key(ev.a,mods,ctx) is .Some(action) {
+        if redline.keybinds.resolve_host_key(ev.a,mods,ctx) is .Some(action) {
             if ev.kind == ui.engine.EV_KEY { dispatch(mut a,action,ev.t_ns) }
             return
         }
     }
     if block && a.config.terminal.preserve_input_focus_on_block_select && (ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_COMMIT || (ev.kind == ui.engine.EV_KEY && ev.a == 13)) {
-        vein.blocks.clear_selection(mut a.sessions[i].blocks)
+        redline.blocks.clear_selection(mut a.sessions[i].blocks)
         a.sessions[i].selected_cleared = false
     }
     let event = translate(a.sessions[i],ev,ime,mut a.tracker)
     if event is .Some(key) {
-        for id in vein.layout.input_target_panes(a.layout) {
+        for id in redline.layout.input_target_panes(a.layout) {
             let j = index(a,id)
             if ev.kind == ui.engine.EV_KEY && ui.terminal.key_from_host(ev.a,mods) == .Some(.Enter) {
                 if !a.sessions[j].pane.term.is_alt_screen() {
-                    let row = vein.session.cursor_row(a.sessions[j])
-                    vein.blocks.on_enter_fallback(mut a.sessions[j].blocks,row)
+                    let row = redline.session.cursor_row(a.sessions[j])
+                    redline.blocks.on_enter_fallback(mut a.sessions[j].blocks,row)
                     scroll(mut a.sessions[j],.Bottom)
                 }
             }
-            vein.session.input(mut a.sessions[j],key,ev.t_ns)
+            redline.session.input(mut a.sessions[j],key,ev.t_ns)
         }
     }
 }
@@ -659,18 +659,18 @@ priv fn term_w(a: AppState) -> f32 { (a.width-sidebar_w(a)).max(1.0) }
 
 priv fn bottom_bar_h(a: AppState) -> f32 { if a.config.bottom_bar.visible { 34.0 } else { 0.0 } }
 
-priv fn rects(a: AppState) -> Vec<vein.layout.PaneRect> {
-    vein.layout.visible_rects(a.layout,term_x(a),34.0,term_w(a),(a.height-34.0-bottom_bar_h(a)).max(1.0))
+priv fn rects(a: AppState) -> Vec<redline.layout.PaneRect> {
+    redline.layout.visible_rects(a.layout,term_x(a),34.0,term_w(a),(a.height-34.0-bottom_bar_h(a)).max(1.0))
 }
 
-priv fn first_row(s: vein.session.PaneSession) -> u64 {
+priv fn first_row(s: redline.session.PaneSession) -> u64 {
     if s.pane.term.is_alt_screen() { return 0 }
     let sb = s.pane.term.scrollback_len()
     let off = s.pane.term.viewport_offset()
     if off > sb { 0 } else { sb-off }
 }
 
-priv fn viewport_row_text(s: vein.session.PaneSession, vp_row: u64) -> str {
+priv fn viewport_row_text(s: redline.session.PaneSession, vp_row: u64) -> str {
     if s.pane.term.is_alt_screen() { return s.pane.term.row_text(vp_row) }
     let sb = s.pane.term.scrollback_len()
     let abs = first_row(s) + vp_row
@@ -679,7 +679,7 @@ priv fn viewport_row_text(s: vein.session.PaneSession, vp_row: u64) -> str {
     s.pane.term.row_text(vp_row)
 }
 
-priv fn pointer(mut s: vein.session.PaneSession, ev: ui.engine.HostEvent, x: f32, pixel_y: f32, compact: bool, scale: f32, mut tracker: ui.terminal.InputTracker) needs { pty.PtySys, std.os.Libc } {
+priv fn pointer(mut s: redline.session.PaneSession, ev: ui.engine.HostEvent, x: f32, pixel_y: f32, compact: bool, scale: f32, mut tracker: ui.terminal.InputTracker) needs { pty.PtySys, std.os.Libc } {
     let layout = block_layout(s,s.height,compact)
     let m = s.pane.metrics
     let hit = 0u64
@@ -694,7 +694,7 @@ priv fn pointer(mut s: vein.session.PaneSession, ev: ui.engine.HostEvent, x: f32
     if e.kind != ui.engine.EV_SCROLL { e.a = (x*16.0).to_i32(); e.b = (y*16.0).to_i32() }
     let mods = ui.terminal.mods_from_host(e.mods)
     let reporting = !(s.pane.term.modes().mouse_tracking is .None)
-    let send = vein.selection.should_forward_mouse(vein.selection.MouseOptions { enabled: s.mouse_reporting, reporting, shift: mods.shift })
+    let send = redline.selection.should_forward_mouse(redline.selection.MouseOptions { enabled: s.mouse_reporting, reporting, shift: mods.shift })
     if reporting && !send { e.mods = e.mods | 2u32 }
     let .Some(event) = ui.terminal.translate_host_event(e,s.pane.metrics,s.pane.term.size(),x,y,ui.terminal.InputContext {},"",mut tracker) else { return }
     let (col,row) = s.pane.metrics.hit_cell(x,y,s.pane.term.size())
@@ -720,22 +720,22 @@ priv fn pointer(mut s: vein.session.PaneSession, ev: ui.engine.HostEvent, x: f32
         s.smart_pressed = false
         if !send && button == .Left {
             s.selected_cleared = false
-            vein.blocks.clear_selection(mut s.blocks)
+            redline.blocks.clear_selection(mut s.blocks)
             s.rect_sel = .None
             if mods.ctrl && mods.alt {
                 s.pane.selection = .None
                 s.pane.term.clear_selection()
                 s.dragging_rect = true
-                s.rect_sel = .Some(vein.selection.RectSelection { anchor_row: abs, anchor_col: col, head_row: abs, head_col: col })
+                s.rect_sel = .Some(redline.selection.RectSelection { anchor_row: abs, anchor_col: col, head_row: abs, head_col: col })
                 return
             }
             if mods.ctrl {
                 let uri: Option<str> = if s.pane.term.hyperlink_at(row,col) is .Some(link) { .Some(link.uri.clone()) } else { .None }
-                s.link = vein.selection.detect_clickable_link(viewport_row_text(s,row),s.cwd,col,uri)
+                s.link = redline.selection.detect_clickable_link(viewport_row_text(s,row),s.cwd,col,uri)
                 if s.link is .Some(_) { return }
             }
             if clicks is .Double {
-                if vein.selection.smart_select_at(viewport_row_text(s,row),col,s.smart_selection) is .Some(span) {
+                if redline.selection.smart_select_at(viewport_row_text(s,row),col,s.smart_selection) is .Some(span) {
                     let sel = vt.Selection { anchor: vt.AbsPoint { abs_row: abs,col: span.0 },
                         focus: vt.AbsPoint { abs_row: abs,col: span.1-1 },kind: .Char }
                     s.pane.term.set_selection(sel)
@@ -751,21 +751,21 @@ priv fn pointer(mut s: vein.session.PaneSession, ev: ui.engine.HostEvent, x: f32
         s.custom_hover = .None
         if !send && !mods.shift && s.pane.term.is_alt_screen() && (!s.pane.term.modes().alt_scroll || reporting) {
             let seq = if delta_lines > 0 { "\x1b[A" } else { "\x1b[B" }
-            vein.session.write_bytes(mut s,seq)
+            redline.session.write_bytes(mut s,seq)
             return
         }
     }
-    vein.session.input(mut s,event,ev.t_ns)
+    redline.session.input(mut s,event,ev.t_ns)
     if ev.kind == ui.engine.EV_MOVE {
         let rows = s.pane.term.rows()
         let in_grid = inside && x >= m.pad_x && y >= m.pad_y && row < rows && y < m.pad_y + rows.to_f32() * m.cell_h
         if s.pane.hover is .None && !send && in_grid && !s.dragging_rect {
             let line = viewport_row_text(s,row)
-            if vein.selection.detect_clickable_link_span(line, col, s.cwd, .None) is .Some(span) {
+            if redline.selection.detect_clickable_link_span(line, col, s.cwd, .None) is .Some(span) {
                 if span.end_col > span.start_col && col >= span.start_col && col < span.end_col {
                     let is_ext = (span.target.contains("://") && !span.target.starts_with("file://")) || span.target.starts_with("mailto:")
-                    let resolved = if is_ext { span.target.clone() } else { vein.selection.resolve_local_path(span.target, s.cwd) }
-                    s.custom_hover = .Some(vein.session.HoveredLink {
+                    let resolved = if is_ext { span.target.clone() } else { redline.selection.resolve_local_path(span.target, s.cwd) }
+                    s.custom_hover = .Some(redline.session.HoveredLink {
                         row, start_col: span.start_col, end_col: span.end_col,
                         target: span.target, resolved_target: resolved,
                     })
@@ -815,7 +815,7 @@ priv fn tab_click(mut a: AppState,now: u64,button: ui.Button) needs { pty.PtySys
     if a.x < 52.0 || a.x >= p.badges { return }
     if button == .Middle && (a.x < p.left || a.x >= p.left+p.width*(p.end-p.first).to_f32()) { return }
     if a.x < p.left {
-        if p.first > 0 { vein.layout.select_tab(mut a.layout,p.first-1) }
+        if p.first > 0 { redline.layout.select_tab(mut a.layout,p.first-1) }
     } else if a.x >= p.plus {
         if over(a,p.plus,5.0,24.0,24.0) { a.popup = .None; dispatch(mut a,.NewTab,now) }
         else if over(a,p.plus+24.0,5.0,18.0,24.0) {
@@ -823,15 +823,15 @@ priv fn tab_click(mut a: AppState,now: u64,button: ui.Button) needs { pty.PtySys
             if !(a.popup is .None) { a.refresh_worktrees_request = true }
         }
     } else if a.x >= p.plus-4.0-(p.left-52.0) {
-        if p.end < a.layout.tabs.len() { vein.layout.select_tab(mut a.layout,p.end) }
+        if p.end < a.layout.tabs.len() { redline.layout.select_tab(mut a.layout,p.end) }
     } else {
         for n in p.first..p.end {
             let end = p.left+(n+1-p.first).to_f32()*p.width
             if a.x < end {
                 if button == .Middle || (p.width >= 26.0 && over(a,tab_close_x(a,end-p.width,p.width),6.5,20.0,20.0)) {
-                    let ids = vein.layout.close_tab(mut a.layout,n)
+                    let ids = redline.layout.close_tab(mut a.layout,n)
                     remove(mut a,ids)
-                } else { vein.layout.select_tab(mut a.layout,n) }
+                } else { redline.layout.select_tab(mut a.layout,n) }
                 return
             }
         }
@@ -855,7 +855,7 @@ priv fn find_cursor_at_x(query: str, dx: f32, cell_adv: f32) -> u64 {
     idx
 }
 
-priv fn find_click(mut s: vein.session.PaneSession, x: f32, y: f32, w: f32, h: f32, cell_w_ratio: f32, double_click: bool) -> Option<u64> {
+priv fn find_click(mut s: redline.session.PaneSession, x: f32, y: f32, w: f32, h: f32, cell_w_ratio: f32, double_click: bool) -> Option<u64> {
     let p = find_layout(w)
     let bar_h = find_bar_height(h)
     let tiny = w < 84.0
@@ -866,15 +866,15 @@ priv fn find_click(mut s: vein.session.PaneSession, x: f32, y: f32, w: f32, h: f
     if y >= field_y && y < field_end_y && x >= p.exit && x < w { s.find.open = false; return .None }
     if y >= field_y && y < field_end_y && x >= p.field_x && x < p.field_end {
         if double_click {
-            vein.find.select_all(mut s.find)
+            redline.find.select_all(mut s.find)
             return .None
         }
         let raw_text_w = p.field_end - p.text_x - pad_r
         let text_w = if raw_text_w > 4.0 { raw_text_w } else { 4.0 }
         let cell_adv = 12.0 * cell_w_ratio
-        let view = vein.find.find_view_window(s.find.query, vein.find.cursor_byte(s.find), text_w, cell_adv)
+        let view = redline.find.find_view_window(s.find.query, redline.find.cursor_byte(s.find), text_w, cell_adv)
         let idx = find_cursor_at_x(s.find.query, (x - p.text_x) + view.1.to_f32() * cell_adv, cell_adv)
-        vein.find.set_cursor(mut s.find, idx)
+        redline.find.set_cursor(mut s.find, idx)
         s.find.sel_anchor = .Some(idx)
         return .Some(view.1)
     }
@@ -903,25 +903,25 @@ priv fn sidebar_item_click(mut a: AppState,item: SideItem,now: u64) needs { pty.
             if a.worktrees[n].is_bare { return }
             let dir = a.worktrees[n].path.replace("\\","/")
             let sh = a.config.terminal.shell.clone()
-            let kind: vein.shells.ShellKind = if sh is .Some(p) { vein.shells.classify_shell(p) } else { .Default }
+            let kind: redline.shells.ShellKind = if sh is .Some(p) { redline.shells.classify_shell(p) } else { .Default }
             open_tab_with(mut a,dir,sh,kind)
         }
         .Launch(n) => {
             let lc = a.launch_configs[n].clone()
             let dir = lc.cwd.unwrap_or(current_dir(a)).replace("\\","/")
             let sh = if lc.shell is .Some(_) { lc.shell } else { a.config.terminal.shell.clone() }
-            let kind: vein.shells.ShellKind = if sh is .Some(p) { vein.shells.classify_shell(p) } else { .Default }
+            let kind: redline.shells.ShellKind = if sh is .Some(p) { redline.shells.classify_shell(p) } else { .Default }
             open_tab_with(mut a,dir,sh,kind)
         }
         .Bookmark(n) => {
             let i = index(a,active(a))
             a.sessions[i].selected_cleared = false
-            let _ = vein.blocks.select_index(mut a.sessions[i].blocks,n)
+            let _ = redline.blocks.select_index(mut a.sessions[i].blocks,n)
             pane_action(mut a.sessions[i],.ScrollBlockTop,now)
         }
         .Cleared => {
             let i = index(a,active(a))
-            vein.blocks.clear_selection(mut a.sessions[i].blocks)
+            redline.blocks.clear_selection(mut a.sessions[i].blocks)
             a.sessions[i].selected_cleared = true
             scroll(mut a.sessions[i],.Bottom)
         }
@@ -1038,9 +1038,9 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
                 let idx = find_cursor_at_x(a.sessions[i].find.query, ((a.x - r.x) - text_x) + a.find_drag_scroll_cols.to_f32() * cell_adv, cell_adv)
                 a.sessions[i].find.cursor = idx
                 if ev.kind == ui.engine.EV_UP && a.sessions[i].find.sel_anchor == .Some(idx) {
-                    vein.find.clear_selection(mut a.sessions[i].find)
+                    redline.find.clear_selection(mut a.sessions[i].find)
                 } else {
-                    a.sessions[i].find.query_selected = vein.find.selection_range(a.sessions[i].find) is .Some(_)
+                    a.sessions[i].find.query_selected = redline.find.selection_range(a.sessions[i].find) is .Some(_)
                 }
             }
             break
@@ -1066,33 +1066,33 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
             return
         }
     }
-    if vein.layout.active_is_settings(a.layout) {
+    if redline.layout.active_is_settings(a.layout) {
         if a.y >= 34.0 && a.y < a.height-bottom_bar_h(a) && !in_sidebar(a) { let _ = settings_tab_pointer(mut a,ev) }
         return
     }
     let body_h = (a.height-34.0-bottom_bar_h(a)).max(1.0)
     if a.dragging_split is .Some(div) {
         if ev.kind == ui.engine.EV_MOVE {
-            let _ = vein.layout.set_split_ratio(mut a.layout,div.entry_index,tx,34.0,term_w(a),body_h,a.x,a.y)
+            let _ = redline.layout.set_split_ratio(mut a.layout,div.entry_index,tx,34.0,term_w(a),body_h,a.x,a.y)
             a.hovered_divider = .Some(div)
             clear_custom_hover(mut a)
             return
         }
         if ev.kind == ui.engine.EV_UP {
             a.dragging_split = .None
-            a.hovered_divider = vein.layout.find_divider_at(a.layout,tx,34.0,term_w(a),body_h,a.x,a.y,4.0)
+            a.hovered_divider = redline.layout.find_divider_at(a.layout,tx,34.0,term_w(a),body_h,a.x,a.y,4.0)
             return
         }
     }
     if ev.kind == ui.engine.EV_MOVE && a.captured_pane is .None && a.y >= 34.0 {
-        a.hovered_divider = vein.layout.find_divider_at(a.layout,tx,34.0,term_w(a),body_h,a.x,a.y,4.0)
+        a.hovered_divider = redline.layout.find_divider_at(a.layout,tx,34.0,term_w(a),body_h,a.x,a.y,4.0)
         if a.hovered_divider is .Some(_) {
             clear_custom_hover(mut a)
             return
         }
     }
     if ev.kind == ui.engine.EV_DOWN && a.captured_pane is .None && a.y >= 34.0 {
-        if vein.layout.find_divider_at(a.layout,tx,34.0,term_w(a),body_h,a.x,a.y,4.0) is .Some(div) {
+        if redline.layout.find_divider_at(a.layout,tx,34.0,term_w(a),body_h,a.x,a.y,4.0) is .Some(div) {
             a.dragging_split = .Some(div)
             a.hovered_divider = .Some(div)
             clear_custom_hover(mut a)
@@ -1109,7 +1109,7 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
         let x = a.x-r.x
         let y = a.y-r.y
         if ev.kind == ui.engine.EV_DOWN || (a.focus_pane_on_hover && ev.kind == ui.engine.EV_MOVE) {
-            let _ = vein.layout.focus_pane(mut a.layout,r.pane_id)
+            let _ = redline.layout.focus_pane(mut a.layout,r.pane_id)
             if r.pane_id != prev_active {
                 let prev_i = index(a, prev_active)
                 if prev_i < a.sessions.len() { a.sessions[prev_i].custom_hover = .None }
@@ -1154,13 +1154,13 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
             if completed_block_at(a.sessions[i], ph-offset, y-offset,a.config.appearance.compact_mode) is .Some(bh) {
                 if y-offset >= bh.top+6.0 && y-offset < bh.top+32.0 {
                     if bh.is_cleared {
-                        vein.blocks.clear_selection(mut a.sessions[i].blocks)
+                        redline.blocks.clear_selection(mut a.sessions[i].blocks)
                         a.sessions[i].selected_cleared = true
                     } else {
                         a.sessions[i].selected_cleared = false
-                        let _ = vein.blocks.select_index(mut a.sessions[i].blocks, bh.block_idx)
+                        let _ = redline.blocks.select_index(mut a.sessions[i].blocks, bh.block_idx)
                     }
-                    let has_out = !bh.is_cleared && vein.blocks.block_has_output(a.sessions[i].pane.term, a.sessions[i].blocks.blocks[bh.block_idx])
+                    let has_out = !bh.is_cleared && redline.blocks.block_has_output(a.sessions[i].pane.term, a.sessions[i].blocks.blocks[bh.block_idx])
                     a.popup = .BlockMenu { pane_id: r.pane_id, block_idx: bh.block_idx, is_cleared: bh.is_cleared, x: r.x+pw-26.0, y: r.y+offset+bh.top+18.0, has_output: has_out }
                     return
                 }
@@ -1175,13 +1175,13 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
         if ev.kind == ui.engine.EV_DOWN && btn == .Right && !a.sessions[i].pane.term.is_alt_screen() {
             if completed_block_at(a.sessions[i], ph-offset, y-offset,a.config.appearance.compact_mode) is .Some(bh) {
                 if bh.is_cleared {
-                    vein.blocks.clear_selection(mut a.sessions[i].blocks)
+                    redline.blocks.clear_selection(mut a.sessions[i].blocks)
                     a.sessions[i].selected_cleared = true
                 } else {
                     a.sessions[i].selected_cleared = false
-                    let _ = vein.blocks.select_index(mut a.sessions[i].blocks, bh.block_idx)
+                    let _ = redline.blocks.select_index(mut a.sessions[i].blocks, bh.block_idx)
                 }
-                let has_out = !bh.is_cleared && vein.blocks.block_has_output(a.sessions[i].pane.term, a.sessions[i].blocks.blocks[bh.block_idx])
+                let has_out = !bh.is_cleared && redline.blocks.block_has_output(a.sessions[i].pane.term, a.sessions[i].blocks.blocks[bh.block_idx])
                 a.popup = .BlockMenu { pane_id: r.pane_id, block_idx: bh.block_idx, is_cleared: bh.is_cleared, x: a.x, y: a.y, has_output: has_out }
                 return
             }
@@ -1189,7 +1189,7 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
         if ev.kind == ui.engine.EV_DOWN && btn == .Left && !a.sessions[i].pane.term.is_alt_screen() {
             if completed_block_at(a.sessions[i], ph-offset, y-offset,a.config.appearance.compact_mode) is .Some(bh) {
                 if bh.is_cleared {
-                    vein.blocks.clear_selection(mut a.sessions[i].blocks)
+                    redline.blocks.clear_selection(mut a.sessions[i].blocks)
                     a.sessions[i].selected_cleared = true
                     a.sessions[i].rect_sel = .None
                     a.sessions[i].pane.selection = .None
@@ -1205,6 +1205,6 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
     }
 }
 
-priv fn translate(s: vein.session.PaneSession,ev: ui.engine.HostEvent,ime: str,mut tracker: ui.terminal.InputTracker) -> Option<ui.terminal.PaneInput> {
+priv fn translate(s: redline.session.PaneSession,ev: ui.engine.HostEvent,ime: str,mut tracker: ui.terminal.InputTracker) -> Option<ui.terminal.PaneInput> {
     ui.terminal.translate_host_event(ev,s.pane.metrics,s.pane.term.size(),0.0,0.0,ui.terminal.InputContext {},ime,mut tracker)
 }

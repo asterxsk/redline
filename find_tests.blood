@@ -1,4 +1,4 @@
-namespace vein.find
+namespace redline.find
 
 test "Find starts at the newest occurrence and wraps in both directions" {
     let s = FindState.new()

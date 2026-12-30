@@ -1,4 +1,4 @@
-namespace vein.blocks
+namespace redline.blocks
 
 @derive(Eq)
 pub struct Block {

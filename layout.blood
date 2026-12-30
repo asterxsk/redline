@@ -1,4 +1,4 @@
-namespace vein.layout
+namespace redline.layout
 
 @derive(Copy, Eq)
 pub enum SplitDir { Horizontal, Vertical }

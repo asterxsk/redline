@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a bug or regression in Vein
+description: Report a bug or regression in Redline
 title: "[Bug]: "
 labels: ["bug"]
 body:
@@ -16,7 +16,7 @@ body:
       label: Steps to Reproduce
       description: Minimal steps, command, or escape sequence to reproduce the issue.
       placeholder: |
-        1. Launch vein.exe
+        1. Launch redline.exe
         2. Run ...
         3. Press ...
     validations:
@@ -24,7 +24,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Vein Version
+      label: Redline Version
       placeholder: "0.1.0"
     validations:
       required: true

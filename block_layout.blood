@@ -1,4 +1,4 @@
-namespace vein.app
+namespace redline.app
 
 priv const BLOCK_PAD_TOP: f32 = 16.0
 priv fn block_pad(compact: bool) -> f32 { if compact { 8.0 } else { BLOCK_PAD_TOP } }
@@ -17,7 +17,7 @@ priv struct BlockHit {
     is_cleared: bool, block_idx: u64, top: f32, bottom: f32
 }
 
-priv fn block_layout(s: vein.session.PaneSession,h: f32, compact: bool = false) -> BlockLayout {
+priv fn block_layout(s: redline.session.PaneSession,h: f32, compact: bool = false) -> BlockLayout {
     let pad = block_pad(compact)
     let m = s.pane.metrics
     let rows = s.pane.term.rows()
@@ -31,7 +31,7 @@ priv fn block_layout(s: vein.session.PaneSession,h: f32, compact: bool = false) 
     if header {
         if s.cleared_block is .Some(cb) { y += gap+cb.text.split("\n").len().to_f32()*m.cell_h }
     }
-    let bounds = vein.blocks.boundaries_in_range(s.blocks,top,rows)
+    let bounds = redline.blocks.boundaries_in_range(s.blocks,top,rows)
     let next = bounds.0
     let current: Option<u64> = if next > 0 { .Some(next-1) } else { .None }
     let start = 0u64
@@ -65,7 +65,7 @@ priv fn block_layout(s: vein.session.PaneSession,h: f32, compact: bool = false) 
     BlockLayout { row_offsets: move positions,spans: move spans,cleared_block_y: -shift,header,pad }
 }
 
-priv fn completed_block_at(s: vein.session.PaneSession, h: f32, y: f32, compact: bool = false) -> Option<BlockHit> {
+priv fn completed_block_at(s: redline.session.PaneSession, h: f32, y: f32, compact: bool = false) -> Option<BlockHit> {
     if s.pane.term.is_alt_screen() { return .None }
     let layout = block_layout(s, h, compact)
     if layout.header && !layout.row_offsets.is_empty() {
@@ -86,7 +86,7 @@ priv fn completed_block_at(s: vein.session.PaneSession, h: f32, y: f32, compact:
     .None
 }
 
-priv fn copy_at(s: vein.session.PaneSession,h: f32,y: f32, compact: bool = false) -> Option<str> {
+priv fn copy_at(s: redline.session.PaneSession,h: f32,y: f32, compact: bool = false) -> Option<str> {
     if s.pane.term.is_alt_screen() { return .None }
     let layout = block_layout(s,h,compact)
     if layout.header && y >= layout.cleared_block_y+8.0 && y < layout.cleared_block_y+32.0 {
@@ -105,7 +105,7 @@ priv fn copy_at(s: vein.session.PaneSession,h: f32,y: f32, compact: bool = false
     .None
 }
 
-priv fn wash(t: vein.theme.VeinTheme,exit: Option<i32>,selected: bool,bg: ui.Color) -> ui.Color {
+priv fn wash(t: redline.theme.RedlineTheme,exit: Option<i32>,selected: bool,bg: ui.Color) -> ui.Color {
     if selected { return t.block_selected_bg }
     if exit is .Some(code) { if code != 0 { return t.wash } }
     bg
@@ -151,7 +151,7 @@ priv fn decorate(a: AppState,pane_id: u64,is_cleared: bool,block_idx: u64,ox: f3
     }
 }
 
-priv fn segmented(a: AppState,s: vein.session.PaneSession,layout: BlockLayout,ox: f32,oy: f32,w: f32,h: f32,bg: ui.Color,mut v: ui.View<u8>, show_dividers: bool = true) {
+priv fn segmented(a: AppState,s: redline.session.PaneSession,layout: BlockLayout,ox: f32,oy: f32,w: f32,h: f32,bg: ui.Color,mut v: ui.View<u8>, show_dividers: bool = true) {
     if s.pane.term.is_alt_screen() { ui.terminal.view_pane(s.pane,mut v); return }
     let m = s.pane.metrics
     let t = a.theme

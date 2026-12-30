@@ -1,4 +1,4 @@
-namespace vein.session
+namespace redline.session
 
 @derive(Eq)
 pub struct HoveredLink {
@@ -18,13 +18,13 @@ pub struct PaneSession {
     cleared_block: Option<ClearedBlock> = .None, awaiting_clear_exit: bool = false,
     pane_id: u64,
     pane: ui.terminal.PaneState,
-    blocks: vein.blocks.BlockTracker,
-    find: vein.find.FindState,
-    rect_sel: Option<vein.selection.RectSelection> = .None,
+    blocks: redline.blocks.BlockTracker,
+    find: redline.find.FindState,
+    rect_sel: Option<redline.selection.RectSelection> = .None,
     pty_handle: Option<ui.terminal.LocalSession> = .None,
     title: str = "", cwd: str = "", exited: bool = false, is_powershell: bool = false,
-    osc52_mode: vein.config.Osc52Mode, smart_selection: bool, mouse_reporting: bool,
-    shell_kind: vein.shells.ShellKind = .Default, shell_program: Option<str> = .None,
+    osc52_mode: redline.config.Osc52Mode, smart_selection: bool, mouse_reporting: bool,
+    shell_kind: redline.shells.ShellKind = .Default, shell_program: Option<str> = .None,
     selected_cleared: bool = false, block_filter_active: bool = false,
     last_evicted_rows: u64 = 0,
     clipboard: Option<str> = .None, link: Option<str> = .None,
@@ -36,41 +36,41 @@ pub struct PaneSession {
     smart_pressed: bool = false, dragging_rect: bool = false, width: f32 = 0.0, height: f32 = 0.0,
 }
 
-pub fn metrics(mut s: PaneSession, cfg: vein.config.AppearanceConfig, size: f32) {
+pub fn metrics(mut s: PaneSession, cfg: redline.config.AppearanceConfig, size: f32) {
     let pad = if s.pane.term.is_alt_screen() { cfg.alt_screen_padding } else { cfg.window_padding }
     s.pane.set_metrics(ui.terminal.CellMetrics { cell_w: size * s.cell_w_ratio, cell_h: size * cfg.line_height_ratio,
         ascent: size * s.ascent_ratio, descent: size * s.descent_ratio, pad_x: pad, pad_y: pad }, size)
 }
 
-pub fn new(id: u64, cfg: vein.config.VeinConfig, cwd: str) -> PaneSession {
+pub fn new(id: u64, cfg: redline.config.RedlineConfig, cwd: str) -> PaneSession {
     let kind: ui.terminal.ThemeKind = if cfg.appearance.theme == .Light { .Light } else { .Dark }
     let pane = ui.terminal.PaneState.with_scrollback(24, 80, kind, cfg.terminal.scrollback_lines, .current())
     pane.bg_alpha = 0.0
-    let s = PaneSession { pane_id: id, pane: move pane, blocks: vein.blocks.BlockTracker.new(),
-        find: vein.find.FindState.new(), cwd: cwd.clone(), osc52_mode: cfg.terminal.osc52_mode,
+    let s = PaneSession { pane_id: id, pane: move pane, blocks: redline.blocks.BlockTracker.new(),
+        find: redline.find.FindState.new(), cwd: cwd.clone(), osc52_mode: cfg.terminal.osc52_mode,
         smart_selection: cfg.terminal.smart_selection, mouse_reporting: cfg.terminal.mouse_reporting,
         captured: std.bytes.Bytes.new() }
     s.blocks.cwd = cwd.clone()
     if cfg.terminal.shell is .Some(sh) {
-        s.shell_kind = vein.shells.classify_shell(sh)
+        s.shell_kind = redline.shells.classify_shell(sh)
         s.shell_program = .Some(sh.clone())
-        s.is_powershell = vein.shells.is_powershell_kind(s.shell_kind)
+        s.is_powershell = redline.shells.is_powershell_kind(s.shell_kind)
     }
     apply_config(mut s, cfg, cfg.appearance.font_size)
     s
 }
 
-pub fn apply_theme(mut s: PaneSession, kind: vein.config.ThemeKind) {
+pub fn apply_theme(mut s: PaneSession, kind: redline.config.ThemeKind) {
     let ui_kind: ui.terminal.ThemeKind = if kind == .Light { .Light } else { .Dark }
-    s.pane.set_custom_theme(vein.theme.terminal_theme(kind), ui_kind)
-    s.pane.term.set_palette(vein.theme.palette(kind))
+    s.pane.set_custom_theme(redline.theme.terminal_theme(kind), ui_kind)
+    s.pane.term.set_palette(redline.theme.palette(kind))
     s.pane.snap_dirty = true
     s.pane.dirty = true
 }
 
-pub fn apply_config(mut s: PaneSession, cfg: vein.config.VeinConfig, font_size: f32) {
+pub fn apply_config(mut s: PaneSession, cfg: redline.config.RedlineConfig, font_size: f32) {
     apply_theme(mut s, cfg.appearance.theme)
-    s.pane.min_contrast = vein.config.min_contrast_ratio(cfg.appearance.min_contrast)
+    s.pane.min_contrast = redline.config.min_contrast_ratio(cfg.appearance.min_contrast)
     s.pane.copy_on_select = cfg.terminal.copy_on_select
     s.osc52_mode = cfg.terminal.osc52_mode
     s.smart_selection = cfg.terminal.smart_selection
@@ -86,7 +86,7 @@ pub fn apply_config(mut s: PaneSession, cfg: vein.config.VeinConfig, font_size: 
 }
 
 pub fn spawn(mut s: PaneSession, program: str, args: [str]) needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
-    let env: Vec<(str,str)> = [("TERM_PROGRAM","vein")]
+    let env: Vec<(str,str)> = [("TERM_PROGRAM","redline")]
     let live = ui.terminal.LocalSession.spawn_with_env(program, args, s.cwd, s.pane.term.size(), env.view_of())?
     restore(mut s,move live)
     s.exited = false
@@ -94,9 +94,9 @@ pub fn spawn(mut s: PaneSession, program: str, args: [str]) needs { pty.PtySys, 
 
 priv fn start(mut s: PaneSession, program: str) needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
     s.shell_program = .Some(program.clone())
-    s.shell_kind = vein.shells.classify_shell(program)
-    s.is_powershell = vein.shells.is_powershell_kind(s.shell_kind)
-    let args = vein.shells.default_shell_args(s.shell_kind)
+    s.shell_kind = redline.shells.classify_shell(program)
+    s.is_powershell = redline.shells.is_powershell_kind(s.shell_kind)
+    let args = redline.shells.default_shell_args(s.shell_kind)
     spawn(mut s, program, args.view_of())?
 }
 
@@ -161,16 +161,16 @@ pub fn cursor_row(s: PaneSession) -> u64 { s.pane.term.scrollback_len() + s.pane
 
 priv fn recompute_find(mut s: PaneSession, shift_rows: u64) {
     if !s.find.open || s.find.query.is_empty() { return }
-    let active = vein.find.active_match(s.find)
-    if s.pane.term.viewport_offset() == 0 { vein.find.search_terminal(mut s.find, s.pane.term) }
+    let active = redline.find.active_match(s.find)
+    if s.pane.term.viewport_offset() == 0 { redline.find.search_terminal(mut s.find, s.pane.term) }
     else {
         let live = s.pane.term.clone()
         live.scroll(.Bottom)
-        vein.find.search_terminal(mut s.find, live)
+        redline.find.search_terminal(mut s.find, live)
     }
     if active is .Some(hit) {
         if hit.abs_row >= shift_rows {
-            let expected = vein.find.FindMatch { abs_row: hit.abs_row - shift_rows, start_col: hit.start_col, end_col: hit.end_col }
+            let expected = redline.find.FindMatch { abs_row: hit.abs_row - shift_rows, start_col: hit.start_col, end_col: hit.end_col }
             for i in 0..s.find.matches.len() {
                 if s.find.matches[i] == expected { s.find.active_index = i; break }
             }
@@ -182,8 +182,8 @@ priv fn evictions(mut s: PaneSession) {
     let now = s.pane.term.primary.evicted_rows
     if now > s.last_evicted_rows {
         let n = now - s.last_evicted_rows
-        vein.blocks.on_scrollback_evicted(mut s.blocks, n)
-        vein.find.on_scrollback_evicted(mut s.find, n)
+        redline.blocks.on_scrollback_evicted(mut s.blocks, n)
+        redline.find.on_scrollback_evicted(mut s.find, n)
         if s.rect_sel is .Some(r) {
             if r.anchor_row < n || r.head_row < n { s.rect_sel = .None }
             else {
@@ -206,11 +206,11 @@ priv fn preserve_command(mut s: PaneSession) {
     if b.end_row is .Some(_) || b.output_start_row is .None { return }
     b.end_row = .Some(b.command_row.unwrap_or(cursor_row(s)))
     let text = ""
-    let lines = vein.blocks.extract_terminal_text(s.pane.term,b,false).split("\n")
+    let lines = redline.blocks.extract_terminal_text(s.pane.term,b,false).split("\n")
     for j in 0..lines.len() {
         let line = lines[j].clone()
         if s.is_powershell && b.prompt_row+j == cursor_row(s) && s.pane.term.cursor().col > 0 {
-            line = line[0..vein.selection.byte_at(line,s.pane.term.cursor().col)].clone()
+            line = line[0..redline.selection.byte_at(line,s.pane.term.cursor().col)].clone()
         }
         if line.trim().is_empty() { continue }
         if !text.is_empty() { text.push("\n") }
@@ -248,7 +248,7 @@ pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os
             start = i+1
             evictions(mut s)
             if !s.pane.term.is_alt_screen() {
-                vein.blocks.on_screen_clear(mut s.blocks, if full { 0 } else { s.pane.term.scrollback_len() })
+                redline.blocks.on_screen_clear(mut s.blocks, if full { 0 } else { s.pane.term.scrollback_len() })
             }
         } else if s.clear_esc == 1 && b == 91 { s.clear_esc = 2 }
         else if s.clear_esc == 2 && b == 50 { s.clear_esc = 3 }
@@ -260,12 +260,12 @@ pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os
             evictions(mut s)
             let row = cursor_row(s)
             let code = s.marker % 256
-            if code == 65 { s.pending_command = .None; s.awaiting_clear_exit = false; vein.blocks.on_prompt_start(mut s.blocks, row) }
-            if code == 66 { vein.blocks.on_input_start(mut s.blocks, row) }
+            if code == 65 { s.pending_command = .None; s.awaiting_clear_exit = false; redline.blocks.on_prompt_start(mut s.blocks, row) }
+            if code == 66 { redline.blocks.on_input_start(mut s.blocks, row) }
             if code == 67 {
                 // PSReadLine emits C before AcceptLine advances to the output row.
                 let first = if s.is_powershell && s.pane.term.cursor().col > 0 { row+1 } else { row }
-                vein.blocks.on_command_exec(mut s.blocks, first)
+                redline.blocks.on_command_exec(mut s.blocks, first)
                 if !s.pane.term.is_alt_screen() { preserve_command(mut s) }
             }
             if code == 68 {
@@ -275,7 +275,7 @@ pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os
                     if s.pending_command is .Some(cb) {
                         s.cleared_block = .Some(cb.clone())
                         s.awaiting_clear_exit = true
-                        vein.blocks.on_screen_clear(mut s.blocks,s.pane.term.scrollback_len())
+                        redline.blocks.on_screen_clear(mut s.blocks,s.pane.term.scrollback_len())
                     }
                 }
                 s.pending_command = .None
@@ -287,7 +287,7 @@ pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os
                     }
                     s.awaiting_clear_exit = false
                 }
-                vein.blocks.on_command_finished(mut s.blocks, if row > 0 && s.pane.term.cursor().col == 0 { row-1 } else { row },
+                redline.blocks.on_command_finished(mut s.blocks, if row > 0 && s.pane.term.cursor().col == 0 { row-1 } else { row },
                     if s.has_status { .Some(exit_val) } else { .None })
             }
             s.marker = 0
@@ -340,7 +340,7 @@ pub fn clear_blocks(mut s: PaneSession, now: u64) needs { pty.PtySys, std.os.Lib
     s.awaiting_clear_exit = false
     let idle = s.blocks.blocks.is_empty()
         || s.blocks.at_prompt
-        || vein.blocks.has_trailing_prompt(s.blocks)
+        || redline.blocks.has_trailing_prompt(s.blocks)
         || s.blocks.blocks[s.blocks.blocks.len() - 1].end_row is .Some(_)
     let send_redraw = !s.pane.term.is_alt_screen() && idle
     s.pane.clear_scrollback()
@@ -350,7 +350,7 @@ pub fn clear_blocks(mut s: PaneSession, now: u64) needs { pty.PtySys, std.os.Lib
     s.pane.term.clear_selection()
     s.marker = 0
     s.clear_esc = 0
-    vein.blocks.clear(mut s.blocks)
+    redline.blocks.clear(mut s.blocks)
     s.selected_cleared = false
     s.block_filter_active = false
     s.blocks.cwd = s.cwd.clone()

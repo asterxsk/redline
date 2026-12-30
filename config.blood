@@ -1,4 +1,4 @@
-namespace vein.config
+namespace redline.config
 
 @derive(Copy, Eq, Show)
 pub enum ThemeKind { Dark, Light }
@@ -104,7 +104,7 @@ pub struct BottomBarConfig {
 }
 
 @derive(Eq, Show)
-pub struct VeinConfig {
+pub struct RedlineConfig {
     appearance: AppearanceConfig = AppearanceConfig {},
     window: WindowConfig = WindowConfig {},
     terminal: TerminalConfig = TerminalConfig {},
@@ -131,8 +131,8 @@ priv fn number(table: toml.Value, key: str, fallback: f32) -> f32 {
     fallback
 }
 
-pub fn parse_toml(text: str) -> VeinConfig {
-    let cfg = VeinConfig {}
+pub fn parse_toml(text: str) -> RedlineConfig {
+    let cfg = RedlineConfig {}
     let root = try { toml.parse(text)? } catch { toml.Error { .. } => return cfg }
     if root.get_table("appearance") is .Some(t) {
         if t.get_str("theme") is .Some(value) {
@@ -225,7 +225,7 @@ pub fn parse_toml(text: str) -> VeinConfig {
     cfg
 }
 
-pub fn to_toml(cfg: VeinConfig) -> str {
+pub fn to_toml(cfg: RedlineConfig) -> str {
     let out = ""
     out.push("[appearance]\n")
     let theme = match cfg.appearance.theme { .Dark => "dark", .Light => "light" }
@@ -314,29 +314,29 @@ pub fn env_hostname() -> str needs { std.sys.Env } {
 pub fn default_config_path() -> Option<str> needs { std.sys.Env } {
     if std.os.target_os() == 2u8 {
         if std.sys.Env.var("LOCALAPPDATA") is .Some(dir) {
-            if dir != "" { return .Some("$dir\\vein\\config\\settings.toml") }
+            if dir != "" { return .Some("$dir\\redline\\config\\settings.toml") }
         }
         return .None
     }
     if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(dir) {
-        if dir != "" { return .Some(std.path.join(dir, "vein/settings.toml")) }
+        if dir != "" { return .Some(std.path.join(dir, "redline/settings.toml")) }
     }
     if std.sys.Env.var("HOME") is .Some(home) {
-        if home != "" { return .Some(std.path.join(home, ".config/vein/settings.toml")) }
+        if home != "" { return .Some(std.path.join(home, ".config/redline/settings.toml")) }
     }
     .None
 }
 
-priv fn load_path(path: str) -> VeinConfig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.NotFound } {
+priv fn load_path(path: str) -> RedlineConfig needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.NotFound } {
     if std.sys.Fs.exists(path)? { return parse_toml(std.sys.Fs.read_text(path)?) }
-    let cfg = VeinConfig {}
+    let cfg = RedlineConfig {}
     let dir = std.path.parent_in(std.path.host_flavor(),path)?
     if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
     std.sys.write_text(path, to_toml(cfg))?
     cfg
 }
 
-pub fn save_at(path: str, cfg: VeinConfig) -> bool needs { std.sys.Fs } {
+pub fn save_at(path: str, cfg: RedlineConfig) -> bool needs { std.sys.Fs } {
     try {
         let dir = std.path.parent_in(std.path.host_flavor(), path)?
         if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
@@ -428,17 +428,17 @@ pub fn validate_shell(shell: str) -> Option<str> needs { std.sys.Fs, std.sys.Env
     .Some("--shell executable not found on PATH: '$trimmed'")
 }
 
-pub fn load_or_create_at(path: str) -> VeinConfig needs { std.sys.Fs } {
+pub fn load_or_create_at(path: str) -> RedlineConfig needs { std.sys.Fs } {
     try { load_path(path)? } catch {
-        std.sys.IoError { .. } => VeinConfig {},
-        std.Malformed { .. } => VeinConfig {},
-        std.NotFound { .. } => VeinConfig {},
+        std.sys.IoError { .. } => RedlineConfig {},
+        std.Malformed { .. } => RedlineConfig {},
+        std.NotFound { .. } => RedlineConfig {},
     }
 }
 
-pub fn load_or_create() -> VeinConfig needs { std.sys.Env, std.sys.Fs } {
+pub fn load_or_create() -> RedlineConfig needs { std.sys.Env, std.sys.Fs } {
     if default_config_path() is .Some(path) { return load_or_create_at(path) }
-    VeinConfig {}
+    RedlineConfig {}
 }
 
 @derive(Eq, Show)
@@ -582,10 +582,10 @@ pub fn display_dir_name(cwd: str, home: str) -> str {
 pub fn launch_configs_dir() -> Option<str> needs { std.sys.Env } {
     if std.os.target_os() == 2u8 {
         let dir = std.sys.Env.var("LOCALAPPDATA").unwrap_or("")
-        if !dir.is_empty() { return .Some("$dir\\vein\\launch_configs") }
+        if !dir.is_empty() { return .Some("$dir\\redline\\launch_configs") }
     } else {
         let home = std.sys.Env.var("HOME").unwrap_or("")
-        if !home.is_empty() { return .Some(std.path.join(home, ".config/vein/launch_configs")) }
+        if !home.is_empty() { return .Some(std.path.join(home, ".config/redline/launch_configs")) }
     }
     .None
 }
@@ -593,7 +593,7 @@ pub fn launch_configs_dir() -> Option<str> needs { std.sys.Env } {
 pub fn log_file_path() -> Option<str> needs { std.sys.Env } {
     let dir = std.sys.Env.var("LOCALAPPDATA").unwrap_or("")
     if dir.is_empty() { return .None }
-    .Some("$dir\\vein\\logs\\vein.log")
+    .Some("$dir\\redline\\logs\\redline.log")
 }
 
 @derive(Eq, Show)

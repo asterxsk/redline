@@ -1,4 +1,4 @@
-namespace vein.icons
+namespace redline.icons
 
 fn verify_mask(id: IconId, expected: u64) {
     let pixels = mask(id)
@@ -10,7 +10,7 @@ fn verify_mask(id: IconId, expected: u64) {
     assert checksum == expected
 }
 
-test "Vein icon masks preserve SVG coverage and orientation" {
+test "Redline icon masks preserve SVG coverage and orientation" {
     verify_mask(.LayoutLeft, 36915818)
     verify_mask(.PowerShell, 68380529)
     verify_mask(.Terminal, 15060715)
@@ -32,7 +32,7 @@ test "Vein icon masks preserve SVG coverage and orientation" {
     verify_mask(.Refresh, 26524162)
 }
 
-test "Vein icon tints preserve straight sRGB through partial coverage" {
+test "Redline icon tints preserve straight sRGB through partial coverage" {
     let pixels = mask(.PowerShell)
     let bytes = tint_rgb_rgba(.PowerShell, 17, 153, 255, 128)
     let colors = tint_rgba(.PowerShell, ui.Color.srgb(17, 153, 255, 0.5))

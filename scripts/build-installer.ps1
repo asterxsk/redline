@@ -25,12 +25,12 @@ try {
             $env:INCLUDE = "$sdk\crt\include;$sdk\sdk\include\ucrt;$sdk\sdk\include\um;$sdk\sdk\include\shared;$sdk\sdk\include\winrt"
             $env:LIB = "$sdk\crt\lib\x64;$sdk\sdk\lib\ucrt\x64;$sdk\sdk\lib\um\x64"
         }
-        Write-Host "Building Vein $AppVersion..."
+        Write-Host "Building Redline $AppVersion..."
         cmd /c "blood build 2>&1"
         if ($LASTEXITCODE -ne 0) { throw "blood build failed with exit code $LASTEXITCODE" }
     }
 
-    $exePath = Join-Path $RepoRoot 'vein.exe'
+    $exePath = Join-Path $RepoRoot 'redline.exe'
     if (!(Test-Path -LiteralPath $exePath)) {
         throw "Missing built binary: $exePath"
     }
@@ -48,10 +48,10 @@ try {
     }
 
     Write-Host "Compiling installer with $iscc..."
-    & $iscc "/DAppVersion=$AppVersion" (Join-Path $RepoRoot 'installer\vein.iss')
+    & $iscc "/DAppVersion=$AppVersion" (Join-Path $RepoRoot 'installer\redline.iss')
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 
-    $installer = Join-Path $RepoRoot "dist\Vein-Setup-$AppVersion-x64.exe"
+    $installer = Join-Path $RepoRoot "dist\Redline-Setup-$AppVersion-x64.exe"
     if (!(Test-Path -LiteralPath $installer)) {
         throw "Expected installer not produced: $installer"
     }

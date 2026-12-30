@@ -1,16 +1,16 @@
 Package {
-    name: "vein"
+    name: "redline"
     version: "0.1.0"
     ffi: Ffi {
-        symbols: ["vein_win_*", "vein_local_*"]
+        symbols: ["redline_win_*", "redline_local_*"]
         windows: Link { c_sources: ["win_chrome.c"], libs: ["user32", "dwmapi"] }
     }
     caps: [.Env, .Fs, .Stdio, .Clock, .Process, .Net, .Random, .Scheduler]
-    entry: "vein.main"
+    entry: "redline.main"
     windows: Windows {
-        icon: "vein.ico"
-        product: "Vein"
-        description: "Vein — Terminal Emulator in Blood"
+        icon: "redline.ico"
+        product: "Redline"
+        description: "Redline — Terminal Emulator in Blood"
     }
     deps: [
         Dep { name: "ui.tokens", source: .Blood }

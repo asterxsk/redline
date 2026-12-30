@@ -1,10 +1,10 @@
-# Contributing to Vein
+# Contributing to Redline
 
-Thank you for your interest in contributing to **Vein**.
+Thank you for your interest in contributing to **Redline**.
 
 ## Scope
 
-Vein is intentionally focused on **concrete terminal emulator features only**. Pull requests adding non-terminal surfaces (AI chat/agents, cloud sync, user accounts, telemetry, or file-tree sidebars) are out of scope.
+Redline is intentionally focused on **concrete terminal emulator features only**. Pull requests adding non-terminal surfaces (AI chat/agents, cloud sync, user accounts, telemetry, or file-tree sidebars) are out of scope.
 
 ## Development Setup
 
@@ -21,7 +21,7 @@ blood build
 3. Run the built-in non-interactive self-test:
 
 ```powershell
-.\vein.exe --verify-script
+.\redline.exe --verify-script
 ```
 
 ## Guidelines
@@ -33,4 +33,4 @@ blood build
 
 ## Windows Installer Changes
 
-If you modify `installer/vein.iss` or `scripts/build-installer.ps1`, rebuild the installer with Inno Setup 6 and verify a silent install/uninstall cycle into a temporary directory.
+If you modify `installer/redline.iss` or `scripts/build-installer.ps1`, rebuild the installer with Inno Setup 6 and verify a silent install/uninstall cycle into a temporary directory.

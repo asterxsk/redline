@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **Vein** will be documented in this file.
+All notable changes to **Redline** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
@@ -16,4 +16,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Smart double-click, triple-click line, and `Ctrl+Alt+Drag` rectangular selection, SGR mouse reporting with `Shift` bypass, OSC 8 hyperlinks, and clickable URL / local path hover pills.
 - Dark and Light themes with WCAG AA/AAA contrast enforcement and persistent TOML settings (`settings.toml`).
 - Strict CLI flag validation (`--cwd`, `--shell`, `--theme`, `--position`, `--startup-bench`, `--bench-exit`, `--verify-script`) with non-zero error exit codes.
-- Windows Inno Setup 6 installer (`installer/vein.iss`) and build script (`scripts/build-installer.ps1`).
+- Windows Inno Setup 6 installer (`installer/redline.iss`) and build script (`scripts/build-installer.ps1`).

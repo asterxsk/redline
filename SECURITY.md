@@ -8,8 +8,8 @@
 
 ## Security Model Notes
 
-- **OSC 52 Clipboard:** Vein defaults to `osc52_mode = "write_only"`, allowing terminal programs to write to the clipboard while rejecting OSC 52 clipboard read queries (`?`) so untrusted remote output cannot exfiltrate clipboard contents.
-- **No Telemetry or Network Accounts:** Vein does not transmit analytics, crash dumps, or shell contents over the network.
+- **OSC 52 Clipboard:** Redline defaults to `osc52_mode = "write_only"`, allowing terminal programs to write to the clipboard while rejecting OSC 52 clipboard read queries (`?`) so untrusted remote output cannot exfiltrate clipboard contents.
+- **No Telemetry or Network Accounts:** Redline does not transmit analytics, crash dumps, or shell contents over the network.
 - **Link Activation:** Clickable URLs and file paths require explicit `Ctrl+Click` interaction.
 
 ## Reporting a Vulnerability
@@ -20,6 +20,6 @@ Please report security issues privately using GitHub Security Advisories (**Secu
 
 - A clear description of the vulnerability and its potential impact
 - Reproduction steps or a minimal escape sequence / proof of concept
-- Vein version, OS version, and shell environment
+- Redline version, OS version, and shell environment
 
 We will acknowledge receipt within 72 hours and work with you on a fix and coordinated disclosure.

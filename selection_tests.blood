@@ -1,4 +1,4 @@
-namespace vein.selection
+namespace redline.selection
 
 test "Rectangles normalize reverse drags, clip spans, and trim each row" {
     let rect = RectSelection { anchor_row: 13, anchor_col: 4, head_row: 10, head_col: 1 }
@@ -32,7 +32,7 @@ test "Smart selection retains paths and source positions" {
     assert smart_select_at("./src/main.blood", 1, true) == .Some((0, 16))
     assert smart_select_at("edit src/main.rs now", 6, true) == .Some((5, 16))
     assert smart_select_at("edit src/main.rs now", 11, true) == .Some((5, 16))
-    assert smart_select_at("see (vein-blood/app.blood:12),", 20, true) == .Some((5, 28))
+    assert smart_select_at("see (redline-blood/app.blood:12),", 20, true) == .Some((5, 31))
 }
 
 test "Smart and ordinary selection use different word and punctuation rules" {
@@ -87,12 +87,12 @@ test "cell selection keeps wide and accented graphemes intact" {
 }
 
 test "resolve_local_path resolves relative paths against cwd and strips line suffixes" {
-    assert resolve_local_path("src/main.blood", "D:\\Apps\\vein\\vein-blood") == "D:\\Apps\\vein\\vein-blood\\src\\main.blood"
-    assert resolve_local_path("./app.blood", "D:\\Apps\\vein\\vein-blood") == "D:\\Apps\\vein\\vein-blood\\app.blood"
-    assert resolve_local_path("../README.md", "D:\\Apps\\vein\\vein-blood") == "D:\\Apps\\vein\\README.md"
-    assert resolve_local_path("src/main.blood:42", "D:/Apps/vein") == "D:\\Apps\\vein\\src\\main.blood"
-    assert resolve_local_path("src/main.blood:42:10", "D:/Apps/vein") == "D:\\Apps\\vein\\src\\main.blood"
-    assert resolve_local_path("evidence\\bench.txt", "D:\\Apps\\vein\\vein-blood") == "D:\\Apps\\vein\\vein-blood\\evidence\\bench.txt"
+    assert resolve_local_path("src/main.blood", "D:\\Apps\\redline\\redline-blood") == "D:\\Apps\\redline\\redline-blood\\src\\main.blood"
+    assert resolve_local_path("./app.blood", "D:\\Apps\\redline\\redline-blood") == "D:\\Apps\\redline\\redline-blood\\app.blood"
+    assert resolve_local_path("../README.md", "D:\\Apps\\redline\\redline-blood") == "D:\\Apps\\redline\\README.md"
+    assert resolve_local_path("src/main.blood:42", "D:/Apps/redline") == "D:\\Apps\\redline\\src\\main.blood"
+    assert resolve_local_path("src/main.blood:42:10", "D:/Apps/redline") == "D:\\Apps\\redline\\src\\main.blood"
+    assert resolve_local_path("evidence\\bench.txt", "D:\\Apps\\redline\\redline-blood") == "D:\\Apps\\redline\\redline-blood\\evidence\\bench.txt"
     assert resolve_local_path("C:/Apps/test.rs:12", "D:\\other") == "C:\\Apps\\test.rs"
     assert resolve_local_path("/tmp/a/../b.rs:7", "/other") == "/tmp/b.rs"
     assert resolve_local_path("\\\\server\\share\\dir\\..\\file.txt", "D:\\other") == "\\\\server\\share\\file.txt"

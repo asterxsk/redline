@@ -1,4 +1,4 @@
-namespace vein.sidebar
+namespace redline.sidebar
 
 @derive(Eq, Show)
 pub struct Entry {

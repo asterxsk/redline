@@ -1,4 +1,4 @@
-namespace vein.sidebar
+namespace redline.sidebar
 
 test "empty and unreadable trees tolerate missing entries" {
     provide { std.sys.MemFs } {
@@ -80,8 +80,8 @@ test "paste quotes spaces and always leaves a trailing space" {
 
 test "Windows root pill and parent use path components" {
     provide { std.sys.MemFs } {
-        let tree = FileTree.open("D:\\Apps\\projects\\vein-blood")
-        assert tree.entries[0].display_name == "vein-blood"
+        let tree = FileTree.open("D:\\Apps\\projects\\redline-blood")
+        assert tree.entries[0].display_name == "redline-blood"
         assert tree.parent_dir() == .Some("D:/Apps/projects")
     }
 }
