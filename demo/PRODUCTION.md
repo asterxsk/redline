@@ -4,17 +4,16 @@
 
 ## Rebuild
 
-Use Python with NumPy, FFmpeg on PATH and Bloodmotion 0.5.0. The render uses Segoe UI on Windows. Run these commands from the repository root.
+Use FFmpeg on PATH and Bloodmotion 0.5.0. Install Segoe UI and JetBrainsMono NFM on Windows to match the film's typography. Run these commands from the repository root.
 
 ```powershell
-python demo/make_audio.py
 bloodmotion check demo/ --json
 $master = Join-Path $env:TEMP 'redline-master.mp4'
 bloodmotion render demo/ -o $master --fps 60 --quality high
 ffmpeg -y -i $master -c:v libx264 -threads 6 -preset medium -crf 21 -c:a copy -movflags +faststart demo/redline-demo.mp4
 ```
 
-The checked-in mix lets you skip the Python step unless you change the sound. [film.js](film.js) exposes the same 3,360-frame composition to Cinetic Studio and Bloodmotion. The Cinetic frame clock drives the canvas directly. The Bloodmotion timeline seeks it through GSAP. Use the query parameter `?opening=prompt` or `?opening=type` to review the other opening studies.
+[film.js](film.js) exposes the same 3,360-frame composition to Cinetic Studio and Bloodmotion. The Cinetic frame clock drives the canvas directly. The Bloodmotion timeline seeks it through GSAP. Use the query parameter `?opening=prompt` or `?opening=type` to review the other opening studies.
 
 ## Picture and sound
 
@@ -25,7 +24,9 @@ The checked-in mix lets you skip the Python step unless you change the sound. [f
 - 00:43–00:50 — Compare executable size and time to a visible prompt.
 - 00:50–00:56 — Pull back from the Git branch to the workspace and finish on the original tachometer icon.
 
-The terminal images are captures from Redline on Windows. Orbit is a staged Git project. A temporary capture build drove app actions through the existing verification path. The edit animates crops, pointers, text reveals and transitions between captured states. It condenses the workflow and does not represent real-time performance.
+[terminal.js](terminal.js) recreates the Redline window from Windows reference captures of a staged Git project called Orbit. It lays out the window in 1280 × 712 logical units and paints glyphs and vector paths directly at the camera's current scale. The README screenshot is separate from the film. The edit condenses the workflow and does not represent real-time performance.
+
+The film includes the generated icon paths and the finished audio mix. To refresh the paths after changing the app icons, install Pillow and run `python demo/export_icons.py`. To remix the sound, install NumPy and run `python demo/make_audio.py`.
 
 The instrumental score and isolated effects were generated for this film with OpenAI Sound. [make_audio.py](make_audio.py) mixes the two lossless sources, times the key taps, clicks and transitions, and normalizes the stereo mix.
 

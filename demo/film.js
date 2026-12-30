@@ -1,12 +1,9 @@
 // Bloodmotion and Cinetic both seek this composition by absolute frame.
 const canvas=document.querySelector('canvas'), c=canvas.getContext('2d',{alpha:false});
 const W=1920,H=1080,pi=Math.PI,red='#ff4356',white='#fffafa',images={};
-const names='status diff selected block find launcher worktrees one two pairtype pairdone three files tree bookmark pre alt restore url dark paper searched dock rightdock chips morechips options shortcuts'.split(' ');
-const ready=Promise.all([...names,'cover','icon'].map(name=>{
-  const im=images[name]=new Image();
-  im.src=name==='cover'?'redline_ui.png':name==='icon'?'redline_icon.png':'shots/'+name+'.png';
-  return im.decode();
-}));
+images.icon=new Image();
+images.icon.src='redline_icon.png';
+const ready=Promise.all([images.icon.decode(),document.fonts.ready]);
 const sat=x=>Math.max(0,Math.min(1,x)), out=x=>1-(1-sat(x))**4;
 const smooth=x=>(1-Math.cos(pi*sat(x)))/2, r=(t,a,b)=>smooth((t-a)/(b-a));
 const lerp=(a,b,u)=>a+(b-a)*u, blend=(a,b,u)=>a.map((x,i)=>lerp(x,b[i],u));
@@ -62,7 +59,7 @@ function card(view,paint,zoom=1,dy=0,rot=0){
     const border=()=>{c.beginPath();c.roundRect(0,0,w,h,Math.min(24/k,14))};
     border();c.shadowColor='#0009';c.shadowBlur=40;c.shadowOffsetY=24;c.fillStyle='#060606';c.fill();
     c.shadowColor='transparent';c.shadowBlur=c.shadowOffsetY=0;
-    layer(()=>{c.clip();c.translate(-x,-y);paint(name=>c.drawImage(images[name],0,0))});
+    layer(()=>{c.clip();c.translate(-x,-y);paint(drawTerminal)});
     const edge=c.createLinearGradient(0,0,w,h);
     edge.addColorStop(0,'#ffffff91');edge.addColorStop(.46,'#ffffff21');
     edge.addColorStop(.78,'#ffc8c856');edge.addColorStop(1,'#ffffff36');
