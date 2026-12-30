@@ -1,7 +1,7 @@
 namespace vein.app
 
 priv const BLOCK_PAD_TOP: f32 = 16.0
-priv const BLOCK_PAD_BOTTOM: f32 = 16.0
+priv fn block_pad(compact: bool) -> f32 { if compact { 8.0 } else { BLOCK_PAD_TOP } }
 
 @derive(Copy)
 priv struct Span {
@@ -9,7 +9,7 @@ priv struct Span {
 }
 
 priv struct BlockLayout {
-    row_offsets: Vec<f32>, spans: Vec<Span>, cleared_block_y: f32, header: bool
+    row_offsets: Vec<f32>, spans: Vec<Span>, cleared_block_y: f32, header: bool, pad: f32
 }
 
 @derive(Copy)
@@ -17,7 +17,8 @@ priv struct BlockHit {
     is_cleared: bool, block_idx: u64, top: f32, bottom: f32
 }
 
-priv fn block_layout(s: vein.session.PaneSession,h: f32) -> BlockLayout {
+priv fn block_layout(s: vein.session.PaneSession,h: f32, compact: bool = false) -> BlockLayout {
+    let pad = block_pad(compact)
     let m = s.pane.metrics
     let rows = s.pane.term.rows()
     let top = first_row(s)
@@ -25,8 +26,8 @@ priv fn block_layout(s: vein.session.PaneSession,h: f32) -> BlockLayout {
     let positions = Vec.new<f32>()
     let spans = Vec.new<Span>()
     let header = !alt && s.cleared_block is .Some(_) && s.pane.term.viewport_offset() == 0
-    let gap = BLOCK_PAD_TOP+BLOCK_PAD_BOTTOM+1.0
-    let y = if alt { m.pad_y } else { BLOCK_PAD_TOP }
+    let gap = pad+pad+1.0
+    let y = if alt { m.pad_y } else { pad }
     if header {
         if s.cleared_block is .Some(cb) { y += gap+cb.text.split("\n").len().to_f32()*m.cell_h }
     }
@@ -38,7 +39,7 @@ priv fn block_layout(s: vein.session.PaneSession,h: f32) -> BlockLayout {
         if !alt {
             while next < bounds.1 && s.blocks.blocks[next].prompt_row <= top+i {
                 if i > start {
-                    spans.push(Span { first: start,end: i,index: current,top: positions[start]-BLOCK_PAD_TOP,bottom: y+BLOCK_PAD_BOTTOM })
+                    spans.push(Span { first: start,end: i,index: current,top: positions[start]-pad,bottom: y+pad })
                     start = i
                     y += gap
                 }
@@ -52,24 +53,24 @@ priv fn block_layout(s: vein.session.PaneSession,h: f32) -> BlockLayout {
     let shift = 0.0f32
     let cursor = s.pane.term.cursor().row
     if !alt && s.pane.term.viewport_offset() == 0 && cursor < rows && h > 0.0 {
-        shift = (positions[cursor]+m.cell_h+BLOCK_PAD_BOTTOM-h).max(0.0)
+        shift = (positions[cursor]+m.cell_h+pad-h).max(0.0)
     }
     if rows > 0 {
-        spans.push(Span { first: start,end: rows,index: current,top: positions[start]-BLOCK_PAD_TOP,bottom: y+BLOCK_PAD_BOTTOM })
+        spans.push(Span { first: start,end: rows,index: current,top: positions[start]-pad,bottom: y+pad })
     }
     if shift > 0.0 {
         for i in 0..rows { positions[i] -= shift }
         for i in 0..spans.len() { spans[i].top -= shift; spans[i].bottom -= shift }
     }
-    BlockLayout { row_offsets: move positions,spans: move spans,cleared_block_y: -shift,header }
+    BlockLayout { row_offsets: move positions,spans: move spans,cleared_block_y: -shift,header,pad }
 }
 
-priv fn completed_block_at(s: vein.session.PaneSession, h: f32, y: f32) -> Option<BlockHit> {
+priv fn completed_block_at(s: vein.session.PaneSession, h: f32, y: f32, compact: bool = false) -> Option<BlockHit> {
     if s.pane.term.is_alt_screen() { return .None }
-    let layout = block_layout(s, h)
+    let layout = block_layout(s, h, compact)
     if layout.header && !layout.row_offsets.is_empty() {
         let start = layout.cleared_block_y
-        let bottom = layout.row_offsets[0] - BLOCK_PAD_TOP - 1.0
+        let bottom = layout.row_offsets[0] - layout.pad - 1.0
         if y >= start && y < bottom {
             return .Some(BlockHit { is_cleared: true, block_idx: 0, top: start, bottom })
         }
@@ -85,9 +86,9 @@ priv fn completed_block_at(s: vein.session.PaneSession, h: f32, y: f32) -> Optio
     .None
 }
 
-priv fn copy_at(s: vein.session.PaneSession,h: f32,y: f32) -> Option<str> {
+priv fn copy_at(s: vein.session.PaneSession,h: f32,y: f32, compact: bool = false) -> Option<str> {
     if s.pane.term.is_alt_screen() { return .None }
-    let layout = block_layout(s,h)
+    let layout = block_layout(s,h,compact)
     if layout.header && y >= layout.cleared_block_y+8.0 && y < layout.cleared_block_y+32.0 {
         if s.cleared_block is .Some(cb) { return .Some(cb.text.clone()) }
     }
@@ -118,7 +119,7 @@ priv fn block_menu_is_here(a: AppState, pane_id: u64, is_cleared: bool, block_id
     }
 }
 
-priv fn decorate(a: AppState,pane_id: u64,is_cleared: bool,block_idx: u64,ox: f32,oy: f32,w: f32,top: f32,bottom: f32,exit: Option<i32>,stamp: str,selected: bool,bookmarked: bool,completed: bool,mut v: ui.View<u8>) {
+priv fn decorate(a: AppState,pane_id: u64,is_cleared: bool,block_idx: u64,ox: f32,oy: f32,w: f32,top: f32,bottom: f32,exit: Option<i32>,selected: bool,bookmarked: bool,completed: bool,mut v: ui.View<u8>) {
     let t = a.theme
     let failed = exit.unwrap_or(0) != 0
     if failed && !selected {
@@ -141,38 +142,32 @@ priv fn decorate(a: AppState,pane_id: u64,is_cleared: bool,block_idx: u64,ox: f3
         }
     }
     if hovered || menu_open {
-        if hovered {
-            if exit is .Some(code) {
-                if w >= 220.0 { label(mut v,"exit",w-174.0,top+12.0,56.0,"Exit $code",if failed { t.error } else { t.text_sub },11.0,a.ui_face) }
-            }
-            if w >= 130.0 { label(mut v,"time",w-110.0,top+12.0,42.0,stamp,t.text_sub,11.0,a.ui_face) }
-            if over(a,ox+w-64.0,oy+top+8.0,24.0,24.0) { fill(mut v,"copy_hv",w-64.0,top+8.0,24.0,24.0,t.surface_3,4.0) }
-            icon(mut v,"copy",w-59.0,top+13.0,14.0,a.icons.sub,.Copy)
-        }
+        if over(a,ox+w-64.0,oy+top+8.0,24.0,24.0) { fill(mut v,"copy_hv",w-64.0,top+8.0,24.0,24.0,t.surface_3,4.0) }
+        icon(mut v,"copy",w-59.0,top+13.0,14.0,a.icons.sub,.Copy)
         let dots_hot = menu_open || over(a,ox+w-38.0,oy+top+8.0,24.0,24.0)
         if dots_hot && !menu_open { fill(mut v,"dots_hv",w-38.0,top+8.0,24.0,24.0,t.surface_3,4.0) }
         icon(mut v,"dots",w-33.0,top+13.0,14.0,if dots_hot { a.icons.main } else { a.icons.sub },.DotsVertical)
     }
 }
 
-priv fn segmented(a: AppState,s: vein.session.PaneSession,layout: BlockLayout,ox: f32,oy: f32,w: f32,h: f32,bg: ui.Color,mut v: ui.View<u8>) {
+priv fn segmented(a: AppState,s: vein.session.PaneSession,layout: BlockLayout,ox: f32,oy: f32,w: f32,h: f32,bg: ui.Color,mut v: ui.View<u8>, show_dividers: bool = true) {
     if s.pane.term.is_alt_screen() { ui.terminal.view_pane(s.pane,mut v); return }
     let m = s.pane.metrics
     let t = a.theme
     if layout.header {
         if s.cleared_block is .Some(cb) {
             let start = layout.cleared_block_y
-            let bottom = layout.row_offsets[0]-BLOCK_PAD_TOP-1.0
+            let bottom = layout.row_offsets[0]-layout.pad-1.0
             if bottom >= 0.0 {
                 let csel = s.selected_cleared
                 fill(mut v,"saved",0.0,start.max(0.0),w,bottom-start.max(0.0),wash(t,cb.exit_code,csel,bg))
-                let y = start+BLOCK_PAD_TOP
+                let y = start+layout.pad
                 let lines = cb.text.split("\n")
                 for j in 0..lines.len() {
                     if y >= 0.0 { label(mut v,"saved$j",m.pad_x,y,w-2.0*m.pad_x,lines[j],t.text,a.font_size,a.mono_face) }
                     y += m.cell_h
                 }
-                decorate(a,s.pane_id,true,0,ox,oy,w,start,bottom,cb.exit_code,cb.timestamp,csel,cb.bookmarked,true,mut v)
+                decorate(a,s.pane_id,true,0,ox,oy,w,start,bottom,cb.exit_code,csel,cb.bookmarked,true,mut v)
             }
         }
     }
@@ -182,22 +177,21 @@ priv fn segmented(a: AppState,s: vein.session.PaneSession,layout: BlockLayout,ox
         let group = at(mut v,"segment$r",0.0,0.0,w,h)
         let selected = !s.selected_cleared && span.index is .Some(_) && s.blocks.selected == span.index
         let exit: Option<i32> = .None
-        let stamp = ""
         let done = false
         let bookmarked = false
         let bidx = 0u64
         if span.index is .Some(i) {
             bidx = i
             exit = s.blocks.blocks[i].exit_code
-            stamp = s.blocks.blocks[i].timestamp.clone()
             done = s.blocks.blocks[i].end_row is .Some(_)
             bookmarked = s.blocks.blocks[i].bookmarked
         }
         let color = wash(t,exit,selected,bg)
         let visible_top = span.top.max(0.0)
         fill(mut v,"background",0.0,visible_top,w,span.bottom-visible_top,color)
-        if span.top >= 1.0 && (r > 0 || layout.header) {
-            let line_color = if layout.header && r == 0 && s.selected_cleared { t.block_selected_divider } else { t.outline }
+        let selected_header = layout.header && r == 0 && s.selected_cleared
+        if span.top >= 1.0 && (r > 0 || layout.header) && (show_dividers || selected_header) {
+            let line_color = if selected_header { t.block_selected_divider } else { t.outline }
             fill(mut v,"line",0.0,span.top-1.0,w,1.0,line_color)
         }
         let first = r
@@ -231,7 +225,7 @@ priv fn segmented(a: AppState,s: vein.session.PaneSession,layout: BlockLayout,ox
             v.end(move window)
             if m.pad_x >= 7.0 { fill(mut v,"gutter",0.0,sy,m.pad_x-2.0,height,color) }
         }
-        decorate(a,s.pane_id,false,bidx,ox,oy,w,span.top,span.bottom,exit,stamp,selected,bookmarked,done,mut v)
+        decorate(a,s.pane_id,false,bidx,ox,oy,w,span.top,span.bottom,exit,selected,bookmarked,done,mut v)
         v.end(move group)
     }
 }

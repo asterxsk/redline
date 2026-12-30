@@ -11,6 +11,8 @@ pub struct Entry {
 
 pub struct FileTree {
     pub entries: Vec<Entry>,
+    pub show_hidden: bool = false,
+    pub dirs_first: bool = true,
     pub scroll_offset: f32 = 0.0,
 }
 
@@ -18,10 +20,11 @@ pub fn FileTree.empty() -> FileTree {
     FileTree { entries: [] }
 }
 
-priv fn children(dir: str, depth: u64) -> Vec<Entry> needs { std.sys.Fs } {
+priv fn children(dir: str, depth: u64, show_hidden: bool, dirs_first: bool) -> Vec<Entry> needs { std.sys.Fs } {
     let items = std.sys.Fs.list(dir) ?? []
     let rows: Vec<Entry> = []
     for item in items {
+        if !show_hidden && item.name.starts_with(".") { continue }
         rows.push(Entry {
             path: std.path.join(dir, item.name),
             display_name: item.name.clone(),
@@ -30,18 +33,29 @@ priv fn children(dir: str, depth: u64) -> Vec<Entry> needs { std.sys.Fs } {
             expanded: false,
         })
     }
-    rows.sort_by_key(sort_key)
+    if dirs_first {
+        rows.sort_by_key(sort_key_dirs_first)
+    } else {
+        rows.sort_by_key(sort_key_name)
+    }
     rows
 }
 
-priv fn sort_key(row: Entry) -> str {
+priv fn sort_key_name(row: Entry) -> str {
+    row.display_name.lower()
+}
+
+priv fn sort_key_dirs_first(row: Entry) -> str {
     let prefix = if row.is_dir { "0" } else { "1" }
     "${prefix}${row.display_name.lower()}"
 }
 
-pub fn FileTree.open(dir: str) -> FileTree needs { std.sys.Fs } {
+@derive(Copy, Eq)
+pub struct TreeOptions { pub show_hidden: bool = true, pub dirs_first: bool = true }
+
+pub fn FileTree.open(dir: str, opts: TreeOptions = TreeOptions {}) -> FileTree needs { std.sys.Fs } {
     let normalized = dir.replace("\\","/")
-    let t = FileTree.empty()
+    let t = FileTree { entries: [], show_hidden: opts.show_hidden, dirs_first: opts.dirs_first }
     t.entries.push(Entry {
         path: normalized.clone(),
         display_name: std.path.file_name(normalized) ?? dir.clone(),
@@ -49,7 +63,7 @@ pub fn FileTree.open(dir: str) -> FileTree needs { std.sys.Fs } {
         is_dir: true,
         expanded: true,
     })
-    t.entries.append_move(children(normalized, 1))
+    t.entries.append_move(children(normalized, 1, opts.show_hidden, opts.dirs_first))
     t
 }
 
@@ -76,7 +90,7 @@ pub fn FileTree.click(mut t: FileTree, idx: u64) -> Option<str> needs { std.sys.
     if row.expanded {
         while end < t.entries.len() && t.entries[end].depth > row.depth { end += 1 }
     } else {
-        added = children(row.path, row.depth + 1)
+        added = children(row.path, row.depth + 1, t.show_hidden, t.dirs_first)
     }
     while end < t.entries.len() {
         added.push(t.entries[end].clone())

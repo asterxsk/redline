@@ -205,3 +205,37 @@ test "tab group survives until its last tab closes" {
     let _ = close_tab(mut w, 0)
     assert w.groups.is_empty()
 }
+
+test "layout settings is a single pane-free tab" {
+    let w = WorkspaceLayout.new()
+    new_tab(mut w)
+    let id = open_settings_tab(mut w)
+    assert active_is_settings(w)
+    assert w.tabs[1].kind == .Settings
+    assert visible_rects(w, 0.0, 0.0, 100.0, 100.0).is_empty()
+    assert input_target_panes(w).is_empty()
+    assert split_active(mut w, .Vertical) is .None
+    assert !toggle_sync_inputs(mut w)
+    toggle_maximize_pane(mut w)
+    assert w.tabs[1].maximized_pane is .None
+    select_tab(mut w, 0)
+    assert open_settings_tab(mut w) == id
+    assert w.active_tab == 1 && w.tabs.len() == 2
+    let result = close_active_pane(mut w)
+    assert result.removed.is_empty() && !result.empty
+    assert w.tabs.len() == 1 && !active_is_settings(w)
+    assert w.next_pane_id == 2 && w.tabs[0].focused_pane == 1
+}
+
+test "layout new tab inserts after active and inherits group" {
+    let w = WorkspaceLayout.new()
+    new_tab(mut w)
+    let group = create_tab_group(mut w, "Work")
+    let last = new_tab(mut w)
+    select_tab(mut w, 0)
+    let id = new_tab(mut w, NewTabOptions { after_current: true, inherit_group: true })
+    assert w.active_tab == 1 && w.tabs[1].id == id
+    assert w.tabs[1].kind == .Terminal
+    assert w.tabs[1].group_id == .Some(group)
+    assert w.tabs[2].id == last && w.tabs[2].group_id is .None
+}

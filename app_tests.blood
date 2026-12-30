@@ -1195,7 +1195,7 @@ test "reopen action, shortcut and launcher restore the closed shell and director
     }
 }
 
-test "gear opens settings and shortcuts and light theme applies immediately" {
+test "gear opens settings tab and shortcuts page and light theme applies immediately" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
         let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
         let gx = settings_gear_x(a)+10.0
@@ -1203,23 +1203,101 @@ test "gear opens settings and shortcuts and light theme applies immediately" {
         assert a.popup is .SettingsMenu
         let r = settings_menu_rect(a)
         popup_test_click(mut a,r.x+20.0,r.y+MENU_PAD_Y+12.0)
-        assert a.popup is .SettingsModal
-        let m = centered_rect(a,MODAL_W,MODAL_H)
+        assert a.popup is .None && vein.layout.active_is_settings(a.layout)
+        assert a.layout.tabs.len() == 2 && a.settings_category == .Appearance
+        assert window_title(a) == "Settings — Vein"
+        let rows = settings_rows(a)
+        let f = settings_frame(a, rows.len())
+        let light_btn = control_rect(f, 0, rows[0].control, 1)
         a.theme_reload_icons = false
-        popup_test_click(mut a,m.x+m.w-70.0,m.y+74.0)
+        popup_test_click(mut a, f.cx + light_btn.x + 10.0, 34.0 + light_btn.y + 10.0)
         assert a.config.appearance.theme == .Light && a.theme_reload_icons
         assert a.theme.bg.r == vein.theme.VeinTheme.for_kind(.Light).bg.r
         key(mut a,',',1)
-        assert a.popup is .None
+        assert !vein.layout.active_is_settings(a.layout) && a.layout.tabs.len() == 1
         key(mut a,',',1)
-        assert a.popup is .SettingsModal
-        key(mut a,27,0)
+        assert vein.layout.active_is_settings(a.layout) && a.layout.tabs.len() == 2
         popup_test_click(mut a,gx,16.0)
         assert a.popup is .SettingsMenu
         popup_test_click(mut a,r.x+20.0,r.y+MENU_PAD_Y+MENU_ROW_H+12.0)
-        assert a.popup is .ShortcutsModal
-        key(mut a,27,0)
-        assert a.popup is .None
+        assert a.popup is .None && vein.layout.active_is_settings(a.layout)
+        assert a.layout.tabs.len() == 2 && a.settings_category == .Shortcuts
+        close(move a)
+    }
+}
+
+test "settings tab sidebar customization docks right and toggles sections live" {
+    provide { std.sys.Host, pty.PtySys, std.os.Libc } {
+        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        a.sidebar_open = true
+        open_settings_page(mut a, .Appearance)
+        let f0 = settings_frame(a, settings_rows(a).len())
+        let nav_side = nav_rect(f0, 1)
+        popup_test_click(mut a, f0.sx + nav_side.x + 20.0, 34.0 + nav_side.y + 12.0)
+        assert a.settings_category == .Sidebar
+        let rows = settings_rows(a)
+        let f = settings_frame(a, rows.len())
+        let right_btn = control_rect(f, 2, rows[2].control, 1)
+        popup_test_click(mut a, f.cx + right_btn.x + 10.0, 34.0 + right_btn.y + 10.0)
+        assert a.config.sidebar.position == .Right && term_x(a) == 0.0 && sidebar_x(a) > 0.0
+        let f2 = settings_frame(a, rows.len())
+        let width_plus = control_rect(f2, 3, rows[3].control, 1)
+        popup_test_click(mut a, f2.cx + width_plus.x + 10.0, 34.0 + width_plus.y + 10.0)
+        assert a.config.sidebar.width == 261.0
+        let hidden_tog = control_rect(f2, 5, rows[5].control, 0)
+        a.tree_refresh = false
+        popup_test_click(mut a, f2.cx + hidden_tog.x + 10.0, 34.0 + hidden_tog.y + 10.0)
+        assert !a.config.sidebar.show_hidden_files && a.tree_refresh
+        let wt_tog = control_rect(f2, 8, rows[8].control, 0)
+        a.refresh_worktrees_request = false
+        popup_test_click(mut a, f2.cx + wt_tog.x + 10.0, 34.0 + wt_tog.y + 10.0)
+        assert a.config.sidebar.show_worktrees && a.refresh_worktrees_request
+        assert a.persisted_config.sidebar.position == .Right && !a.persisted_config.sidebar.show_hidden_files
+        close(move a)
+    }
+}
+
+test "settings tab bottom bar customization toggles chips and expands terminal when hidden" {
+    provide { std.sys.Host, pty.PtySys, std.os.Libc } {
+        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        let h_visible = rects(a)[0].h
+        open_settings_page(mut a, .BottomBar)
+        let rows = settings_rows(a)
+        let f = settings_frame(a, rows.len())
+        let shell_tog = control_rect(f, 4, rows[4].control, 0)
+        popup_test_click(mut a, f.cx + shell_tog.x + 10.0, 34.0 + shell_tog.y + 10.0)
+        assert a.config.bottom_bar.show_shell
+        let bar_tog = control_rect(f, 0, rows[0].control, 0)
+        popup_test_click(mut a, f.cx + bar_tog.x + 10.0, 34.0 + bar_tog.y + 10.0)
+        assert !a.config.bottom_bar.visible && bottom_bar_h(a) == 0.0
+        key(mut a,',',1)
+        assert !vein.layout.active_is_settings(a.layout)
+        assert rects(a)[0].h == h_visible + 34.0
+        close(move a)
+    }
+}
+
+test "settings tab search filters across categories and toggles matches" {
+    provide { std.sys.Host, pty.PtySys, std.os.Libc } {
+        let a = new(vein.config.VeinConfig {},vein.config.CliArgs {},false,0)
+        open_settings_page(mut a, .Appearance)
+        let f = settings_frame(a, settings_rows(a).len())
+        let sb = search_rect(f)
+        popup_test_click(mut a, f.sx + sb.x + 20.0, 34.0 + sb.y + 12.0)
+        assert a.settings_search_focused
+        for ch in [99i32, 108, 111, 99, 107] {
+            host(mut a, ui.engine.HostEvent { kind: ui.engine.EV_TEXT, mods: 0, a: 0, b: ch, t_ns: 10 }, "")
+        }
+        assert a.settings_search == "clock"
+        let hits = settings_rows(a)
+        assert hits.len() == 2
+        let f2 = settings_frame(a, hits.len())
+        let tog12 = control_rect(f2, 1, hits[1].control, 0)
+        popup_test_click(mut a, f2.cx + tog12.x + 10.0, 34.0 + tog12.y + 10.0)
+        assert a.config.bottom_bar.clock_12h
+        popup_test_click(mut a, f2.sx + sb.x + 20.0, 34.0 + sb.y + 12.0)
+        key(mut a, 27, 0)
+        assert a.settings_search.is_empty() && !a.settings_search_focused
         close(move a)
     }
 }

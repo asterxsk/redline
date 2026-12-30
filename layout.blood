@@ -14,7 +14,10 @@ pub enum PaneEntry { Leaf { id: u64 }, Split { dir: SplitDir, ratio: f32 } }
 pub struct PaneNode { entries: Vec<PaneEntry> }
 @derive(Eq, Show)
 pub struct TabGroup { pub id: u64, pub name: str, pub color_idx: u8 }
+@derive(Copy, Eq, Show)
+pub enum TabKind { Terminal, Settings }
 pub struct TabLayout {
+    kind: TabKind = .Terminal,
     id: u64, root: PaneNode, focused_pane: u64, maximized_pane: Option<u64>, sync_inputs: bool,
     group_id: Option<u64> = .None
 }
@@ -29,16 +32,47 @@ pub fn WorkspaceLayout.new() -> WorkspaceLayout {
         groups: Vec.new(), next_group_id: 1 }
 }
 
-pub fn new_tab(mut ws: WorkspaceLayout) -> u64 {
+@derive(Copy, Eq)
+pub struct NewTabOptions { pub after_current: bool = false, pub inherit_group: bool = false }
+
+pub fn new_tab(mut ws: WorkspaceLayout, opts: NewTabOptions = NewTabOptions {}) -> u64 {
     let id = ws.next_tab_id
     let pane = ws.next_pane_id
     ws.next_tab_id += 1
     ws.next_pane_id += 1
-    ws.active_tab = ws.tabs.len()
-    let entries = Vec.new<PaneEntry>()
-    entries.push(.Leaf { id: pane })
-    ws.tabs.push(TabLayout { id, root: PaneNode { entries: move entries }, focused_pane: pane,
-        maximized_pane: .None, sync_inputs: false })
+    let group_id: Option<u64> = if opts.inherit_group && !ws.tabs.is_empty() { ws.tabs[ws.active_tab].group_id } else { .None }
+    let tab = TabLayout { id, kind: .Terminal, root: PaneNode { entries: [.Leaf { id: pane }] },
+        focused_pane: pane, maximized_pane: .None, sync_inputs: false, group_id }
+    if opts.after_current && !ws.tabs.is_empty() {
+        ws.active_tab += 1
+        ws.tabs.insert(ws.active_tab, move tab) ?? ()
+    } else {
+        ws.tabs.push(move tab)
+        ws.active_tab = ws.tabs.len() - 1
+    }
+    id
+}
+
+pub fn is_settings_tab(ws: WorkspaceLayout, tab_idx: u64) -> bool {
+    tab_idx < ws.tabs.len() && ws.tabs[tab_idx].kind == .Settings
+}
+
+pub fn active_is_settings(ws: WorkspaceLayout) -> bool {
+    is_settings_tab(ws, ws.active_tab)
+}
+
+pub fn open_settings_tab(mut ws: WorkspaceLayout) -> u64 {
+    for i in 0..ws.tabs.len() {
+        if is_settings_tab(ws, i) {
+            ws.active_tab = i
+            return ws.tabs[i].id
+        }
+    }
+    let id = ws.next_tab_id
+    ws.next_tab_id += 1
+    ws.tabs.push(TabLayout { id, kind: .Settings, root: PaneNode { entries: Vec.new<PaneEntry>() },
+        focused_pane: 0, maximized_pane: .None, sync_inputs: false, group_id: .None })
+    ws.active_tab = ws.tabs.len() - 1
     id
 }
 
@@ -51,6 +85,7 @@ priv fn leaves(root: PaneNode) -> Vec<u64> {
 }
 
 pub fn split_active(mut ws: WorkspaceLayout, dir: SplitDir) -> Option<u64> {
+    if active_is_settings(ws) { return .None }
     if ws.tabs.is_empty() { return .None }
     let a = ws.active_tab
     let pane = ws.next_pane_id
@@ -163,6 +198,11 @@ priv fn collapse(mut tab: TabLayout) {
 }
 
 pub fn close_active_pane(mut ws: WorkspaceLayout) -> CloseResult {
+    if active_is_settings(ws) {
+        let index = ws.active_tab
+        close_tab(mut ws, index)
+        return CloseResult { removed: Vec.new(), empty: ws.tabs.is_empty() }
+    }
     let a = ws.active_tab
     if ws.tabs.is_empty() { return CloseResult { removed: Vec.new(), empty: true } }
     if ws.tabs[a].root.entries.len() == 1 {
@@ -227,6 +267,7 @@ pub fn cycle_pane(mut ws: WorkspaceLayout, delta: i64) {
 }
 
 pub fn toggle_maximize_pane(mut ws: WorkspaceLayout) {
+    if active_is_settings(ws) { return }
     let a = ws.active_tab
     if ws.tabs.is_empty() || ws.tabs[a].root.entries.len() == 1 { return }
     ws.tabs[a].maximized_pane = if ws.tabs[a].maximized_pane is .Some(_) { .None }
@@ -234,6 +275,7 @@ pub fn toggle_maximize_pane(mut ws: WorkspaceLayout) {
 }
 
 pub fn toggle_sync_inputs(mut ws: WorkspaceLayout) -> bool {
+    if active_is_settings(ws) { return false }
     if ws.tabs.is_empty() { return false }
     let a = ws.active_tab
     ws.tabs[a].sync_inputs = !ws.tabs[a].sync_inputs
@@ -241,6 +283,7 @@ pub fn toggle_sync_inputs(mut ws: WorkspaceLayout) -> bool {
 }
 
 pub fn input_target_panes(ws: WorkspaceLayout) -> Vec<u64> {
+    if active_is_settings(ws) { return Vec.new() }
     let ids = Vec.new<u64>()
     if !ws.tabs.is_empty() {
         let a = ws.active_tab
@@ -282,6 +325,7 @@ priv fn rects(root: PaneNode, bounds: PaneRect) -> Vec<PaneRect> {
 }
 
 pub fn visible_rects(ws: WorkspaceLayout, x: f32, y: f32, w: f32, h: f32) -> Vec<PaneRect> {
+    if active_is_settings(ws) { return Vec.new() }
     if ws.tabs.is_empty() { return Vec.new() }
     let a = ws.active_tab
     if ws.tabs[a].maximized_pane is .Some(id) {
@@ -314,6 +358,7 @@ pub struct DividerRect {
 }
 
 pub fn divider_rect(ws: WorkspaceLayout, entry_index: u64, x: f32, y: f32, w: f32, h: f32) -> Option<DividerRect> {
+    if active_is_settings(ws) { return .None }
     if ws.tabs.is_empty() { return .None }
     let a = ws.active_tab
     if ws.tabs[a].maximized_pane is .Some(_) { return .None }
@@ -352,6 +397,7 @@ pub fn divider_rect(ws: WorkspaceLayout, entry_index: u64, x: f32, y: f32, w: f3
 }
 
 pub fn find_divider_at(ws: WorkspaceLayout, x: f32, y: f32, w: f32, h: f32, px: f32, py: f32, tol: f32) -> Option<SplitDivider> {
+    if active_is_settings(ws) { return .None }
     if ws.tabs.is_empty() { return .None }
     let a = ws.active_tab
     if ws.tabs[a].maximized_pane is .Some(_) { return .None }
@@ -420,6 +466,7 @@ priv fn set_split_ratio_value(mut ws: WorkspaceLayout, entry_index: u64, ratio: 
 }
 
 pub fn set_split_ratio(mut ws: WorkspaceLayout, entry_index: u64, x: f32, y: f32, w: f32, h: f32, px: f32, py: f32) -> bool {
+    if active_is_settings(ws) { return false }
     if ws.tabs.is_empty() { return false }
     let a = ws.active_tab
     if ws.tabs[a].maximized_pane is .Some(_) { return false }

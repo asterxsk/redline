@@ -17,6 +17,10 @@ pub fn label(info: GitInfo) -> str {
     s
 }
 
+pub fn label_with_dirty(info: GitInfo, show_dirty: bool) -> str {
+    if show_dirty { label(info) } else { info.branch.clone() }
+}
+
 priv fn char_offset(text: str, count: u64) -> u64 {
     let pos: u64 = 0
     let i: u64 = 0
@@ -41,6 +45,13 @@ priv fn padded(n: u64) -> str {
 
 pub fn format_hhmm(hour: u64, minute: u64) -> str {
     "${padded(hour)}:${padded(minute)}"
+}
+
+pub fn format_hhmm_12h(hour: u64, minute: u64) -> str {
+    let h = hour % 12
+    let display = if h == 0 { 12 } else { h }
+    let suffix = if hour < 12 { "AM" } else { "PM" }
+    "${display}:${padded(minute)} ${suffix}"
 }
 
 pub fn parse_head(contents: str) -> str {

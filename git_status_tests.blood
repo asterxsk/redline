@@ -94,3 +94,16 @@ test "outside a repository the worktree list is empty" {
         assert list_worktrees("/other").is_empty()
     }
 }
+
+test "git clock 12-hour formatting" {
+    assert format_hhmm_12h(0, 5) == "12:05 AM"
+    assert format_hhmm_12h(12, 30) == "12:30 PM"
+    assert format_hhmm_12h(19, 39) == "7:39 PM"
+    assert format_hhmm_12h(9, 4) == "9:04 AM"
+}
+
+test "git label can hide all counters" {
+    let info = GitInfo { repo_root: "/", branch: "main", dirty: 2, ahead: 1, behind: 3 }
+    assert label_with_dirty(info, true) == label(info)
+    assert label_with_dirty(info, false) == "main"
+}

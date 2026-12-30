@@ -8,10 +8,6 @@ priv const WORKTREE_SUB_W: f32 = 248.0
 priv const TABCFG_SUB_W: f32 = 228.0
 priv const SETTINGS_MENU_W: f32 = 204.0
 priv const BLOCK_MENU_W: f32 = 280.0
-priv const MODAL_W: f32 = 520.0
-priv const MODAL_H: f32 = 432.0
-priv const SHORTCUTS_W: f32 = 540.0
-priv const SHORTCUTS_H: f32 = 436.0
 priv const WT_MODAL_W: f32 = 430.0
 priv const WT_MODAL_H: f32 = 178.0
 
@@ -23,8 +19,6 @@ pub enum ActivePopup {
     TabConfigSubmenu,
     SettingsMenu,
     BlockMenu { pane_id: u64, block_idx: u64, is_cleared: bool, x: f32, y: f32, has_output: bool },
-    SettingsModal,
-    ShortcutsModal,
     NewWorktreeModal,
 }
 
@@ -65,8 +59,7 @@ priv fn worktree_sub_rect(a: AppState, from_chip: bool) -> PopupRect {
     let seps = if has_repo { 1u64 } else { 0u64 }
     let h = menu_height(rows, seps)
     if from_chip {
-        let tx = term_x(a)
-        let x = (tx + 20.0 + a.cwd_width).max(8.0).min((a.width - WORKTREE_SUB_W - 8.0).max(8.0))
+        let x = left_chip_positions(a).1.max(8.0).min((a.width - WORKTREE_SUB_W - 8.0).max(8.0))
         let y = (a.height - 38.0 - h).max(38.0)
         return PopupRect { x, y, w: WORKTREE_SUB_W, h }
     }
@@ -315,114 +308,6 @@ priv fn shell_setting_label(a: AppState) -> str {
     "Auto (default)"
 }
 
-priv fn draw_settings_modal(a: AppState, mut v: ui.View<u8>) {
-    let t = a.theme
-    fill(mut v, "modal_dim", 0.0, 34.0, a.width, (a.height - 34.0).max(0.0), ui.Color.srgb(0, 0, 0, 0.45))
-    let r = centered_rect(a, MODAL_W, MODAL_H)
-    card(mut v, "set_modal", r.x, r.y, r.w, r.h, t.menu_bg, t.menu_border, 8.0, true)
-    label(mut v, "set_title", r.x + 20.0, r.y + 16.0, 200.0, "Settings", t.text_main, 15.0, a.ui_semibold_face)
-    if over(a, r.x + r.w - 38.0, r.y + 12.0, 24.0, 24.0) {
-        fill(mut v, "set_xbg", r.x + r.w - 38.0, r.y + 12.0, 24.0, 24.0, t.menu_hover, 4.0)
-    }
-    icon(mut v, "set_x", r.x + r.w - 32.0, r.y + 18.0, 12.0, a.icons.main, .Close)
-    fill(mut v, "set_hsep", r.x, r.y + 46.0, r.w, 1.0, t.menu_sep)
-
-    let rx = r.x + 20.0
-    let ctrl_x = r.x + r.w - 220.0
-    let y = r.y + 62.0
-    let step = 38.0f32
-
-    // Row 0: Theme
-    label(mut v, "sr0", rx, y + 4.0, 180.0, "Theme", t.text_main, 12.5, a.ui_face)
-    draw_pill_btn(a, mut v, "th_dark", ctrl_x, y, 96.0, 26.0, "Dark", a.config.appearance.theme == .Dark)
-    draw_pill_btn(a, mut v, "th_light", ctrl_x + 104.0, y, 96.0, 26.0, "Light", a.config.appearance.theme == .Light)
-    y += step
-
-    // Row 1: Default Shell
-    label(mut v, "sr1", rx, y + 4.0, 180.0, "Default shell", t.text_main, 12.5, a.ui_face)
-    draw_pill_btn(a, mut v, "sh_cyc", ctrl_x, y, 200.0, 26.0, shell_setting_label(a), false)
-    y += step
-
-    // Row 2: Font Size
-    label(mut v, "sr2", rx, y + 4.0, 180.0, "Font size", t.text_main, 12.5, a.ui_face)
-    draw_pill_btn(a, mut v, "fs_dec", ctrl_x, y, 36.0, 26.0, "-", false)
-    let fsize = a.font_size.to_u64()
-    let ftext = "${fsize} pt"
-    let fw = ftext.len().to_f32() * 6.4
-    label(mut v, "fs_val", ctrl_x + 100.0 - fw * 0.5, y + 4.0, 60.0, ftext, t.text_main, 12.5, a.ui_semibold_face)
-    draw_pill_btn(a, mut v, "fs_inc", ctrl_x + 164.0, y, 36.0, 26.0, "+", false)
-    y += step
-
-    // Row 3: Cursor Shape
-    label(mut v, "sr3", rx, y + 4.0, 180.0, "Cursor shape", t.text_main, 12.5, a.ui_face)
-    draw_pill_btn(a, mut v, "cur_b", ctrl_x, y, 62.0, 26.0, "Block", a.config.appearance.cursor == .Block)
-    draw_pill_btn(a, mut v, "cur_i", ctrl_x + 68.0, y, 62.0, 26.0, "Beam", a.config.appearance.cursor == .Beam)
-    draw_pill_btn(a, mut v, "cur_u", ctrl_x + 136.0, y, 64.0, 26.0, "Line", a.config.appearance.cursor == .Underline)
-    y += step
-
-    // Row 4: Cursor Blink
-    label(mut v, "sr4", rx, y + 4.0, 220.0, "Cursor blink", t.text_main, 12.5, a.ui_face)
-    draw_pill_btn(a, mut v, "cb_tog", ctrl_x + 120.0, y, 80.0, 26.0, if a.config.appearance.cursor_blink { "On" } else { "Off" }, a.config.appearance.cursor_blink)
-    y += step
-
-    // Row 5: Dim Inactive Panes
-    label(mut v, "sr5", rx, y + 4.0, 220.0, "Dim inactive panes", t.text_main, 12.5, a.ui_face)
-    draw_pill_btn(a, mut v, "dim_tog", ctrl_x + 120.0, y, 80.0, 26.0, if a.dim_inactive_panes { "On" } else { "Off" }, a.dim_inactive_panes)
-    y += step
-
-    // Row 6: Copy on Select
-    label(mut v, "sr6", rx, y + 4.0, 220.0, "Copy on select", t.text_main, 12.5, a.ui_face)
-    draw_pill_btn(a, mut v, "cos_tog", ctrl_x + 120.0, y, 80.0, 26.0, if a.config.terminal.copy_on_select { "On" } else { "Off" }, a.config.terminal.copy_on_select)
-    y += step
-
-    // Row 7: Focus Pane on Hover
-    label(mut v, "sr7", rx, y + 4.0, 220.0, "Focus pane on hover", t.text_main, 12.5, a.ui_face)
-    draw_pill_btn(a, mut v, "fph_tog", ctrl_x + 120.0, y, 80.0, 26.0, if a.focus_pane_on_hover { "On" } else { "Off" }, a.focus_pane_on_hover)
-
-    fill(mut v, "set_fsep", r.x, r.y + r.h - 50.0, r.w, 1.0, t.menu_sep)
-    label(mut v, "set_note", rx, r.y + r.h - 33.0, 260.0, "Changes save automatically to settings.toml", t.text_sub, 11.0, a.ui_face)
-    draw_pill_btn(a, mut v, "set_open", r.x + r.w - 190.0, r.y + r.h - 38.0, 92.0, 26.0, "Open file", false)
-    draw_pill_btn(a, mut v, "set_done", r.x + r.w - 90.0, r.y + r.h - 38.0, 70.0, 26.0, "Done", true)
-}
-
-priv fn draw_shortcuts_modal(a: AppState, mut v: ui.View<u8>) {
-    let t = a.theme
-    fill(mut v, "sc_dim", 0.0, 34.0, a.width, (a.height - 34.0).max(0.0), ui.Color.srgb(0, 0, 0, 0.45))
-    let r = centered_rect(a, SHORTCUTS_W, SHORTCUTS_H)
-    card(mut v, "sc_modal", r.x, r.y, r.w, r.h, t.menu_bg, t.menu_border, 8.0, true)
-    label(mut v, "sc_title", r.x + 20.0, r.y + 16.0, 240.0, "Keyboard Shortcuts", t.text_main, 15.0, a.ui_semibold_face)
-    if over(a, r.x + r.w - 38.0, r.y + 12.0, 24.0, 24.0) {
-        fill(mut v, "sc_xbg", r.x + r.w - 38.0, r.y + 12.0, 24.0, 24.0, t.menu_hover, 4.0)
-    }
-    icon(mut v, "sc_x", r.x + r.w - 32.0, r.y + 18.0, 12.0, a.icons.main, .Close)
-    fill(mut v, "sc_hsep", r.x, r.y + 46.0, r.w, 1.0, t.menu_sep)
-
-    let items: [(str, str); 14] = [
-        ("New tab", "Ctrl Shift T"),
-        ("Reopen closed session", "Ctrl Alt T"),
-        ("Close pane / tab", "Ctrl Shift W"),
-        ("Split pane right / down", "Ctrl Shift D / E"),
-        ("Maximize pane", "Ctrl Shift Enter"),
-        ("Sync inputs in tab", "Ctrl Alt I"),
-        ("Find in pane / block", "Ctrl Shift F"),
-        ("Toggle files sidebar", "Ctrl Shift B"),
-        ("Select block up / down", "Ctrl ↑ / Ctrl ↓"),
-        ("Scroll block top / bottom", "Ctrl Shift ↑ / ↓"),
-        ("Copy / Copy block output", "Ctrl Shift C / Ctrl Alt Shift C"),
-        ("Toggle block bookmark", "Ctrl Shift B (block selected)"),
-        ("Clear blocks", "Ctrl Shift K"),
-        ("Settings / Zoom", "Ctrl , / Ctrl = - 0"),
-    ]
-    let y = r.y + 58.0
-    for i in 0u64..14u64 {
-        let pair = items[i]
-        label(mut v, "scl$i", r.x + 20.0, y, 250.0, pair.0, t.text_main, 12.0, a.ui_face)
-        label(mut v, "scr$i", r.x + 280.0, y, r.w - 300.0, pair.1, t.text_sub, 11.5, a.ui_face)
-        y += 24.0
-    }
-    draw_pill_btn(a, mut v, "sc_done", r.x + r.w - 90.0, r.y + r.h - 38.0, 70.0, 26.0, "Done", true)
-}
-
 priv fn draw_new_worktree_modal(a: AppState, mut v: ui.View<u8>) {
     let t = a.theme
     fill(mut v, "wtm_dim", 0.0, 34.0, a.width, (a.height - 34.0).max(0.0), ui.Color.srgb(0, 0, 0, 0.45))
@@ -457,8 +342,6 @@ priv fn draw_popup(a: AppState, mut v: ui.View<u8>) {
         }
         .SettingsMenu => draw_settings_menu(a, mut v)
         .BlockMenu { x, y, has_output, .. } => draw_block_menu(a, x, y, has_output, mut v)
-        .SettingsModal => draw_settings_modal(a, mut v)
-        .ShortcutsModal => draw_shortcuts_modal(a, mut v)
         .NewWorktreeModal => draw_new_worktree_modal(a, mut v)
     }
 }
@@ -476,8 +359,7 @@ priv fn apply_theme_live(mut a: AppState, kind: vein.config.ThemeKind) {
 }
 
 priv fn apply_all_sessions_config(mut a: AppState) {
-    a.persisted_config.appearance = a.config.appearance.clone()
-    a.persisted_config.terminal = a.config.terminal.clone()
+    a.persisted_config = a.config.clone()
     for i in 0..a.sessions.len() {
         vein.session.apply_config(mut a.sessions[i], a.config, a.font_size)
     }
@@ -520,7 +402,7 @@ priv fn handle_launcher_click(mut a: AppState, now: u64) -> bool needs { pty.Pty
     for i in 0..count {
         if a.y >= y && a.y < y + MENU_ROW_H {
             let sh = a.shells[i].clone()
-            let cur_cwd = a.sessions[index(a, active(a))].cwd.clone()
+            let cur_cwd = current_dir(a)
             a.popup = .None
             open_tab_with(mut a, cur_cwd, .Some(sh.program), sh.kind)
             return true
@@ -599,7 +481,7 @@ priv fn handle_tabcfg_sub_click(mut a: AppState) -> bool needs { pty.PtySys, std
     for i in 0..count {
         if a.y >= y && a.y < y + MENU_ROW_H {
             let lc = a.launch_configs[i].clone()
-            let cur_cwd = a.sessions[index(a, active(a))].cwd.clone()
+            let cur_cwd = current_dir(a)
             let target_cwd = lc.cwd.unwrap_or(cur_cwd).replace("\\", "/")
             let sh: Option<str> = if lc.shell is .Some(p) { .Some(p) } else { a.config.terminal.shell.clone() }
             let kind: vein.shells.ShellKind = if sh is .Some(p) { vein.shells.classify_shell(p) } else { .Default }
@@ -628,9 +510,9 @@ priv fn handle_settings_menu_click(mut a: AppState) -> bool {
     let r = settings_menu_rect(a)
     if !in_rect(a, r) { return false }
     let y = r.y + MENU_PAD_Y
-    if a.y >= y && a.y < y + MENU_ROW_H { a.popup = .SettingsModal; return true }
+    if a.y >= y && a.y < y + MENU_ROW_H { open_settings_page(mut a, .Appearance); return true }
     y += MENU_ROW_H
-    if a.y >= y && a.y < y + MENU_ROW_H { a.popup = .ShortcutsModal; return true }
+    if a.y >= y && a.y < y + MENU_ROW_H { open_settings_page(mut a, .Shortcuts); return true }
     y += MENU_ROW_H + MENU_SEP_H
     if a.y >= y && a.y < y + MENU_ROW_H {
         a.popup = .None
@@ -798,75 +680,6 @@ priv fn handle_block_menu_click(mut a: AppState, pane_id: u64, block_idx: u64, i
     true
 }
 
-priv fn handle_settings_modal_click(mut a: AppState, now: u64) -> bool {
-    let r = centered_rect(a, MODAL_W, MODAL_H)
-    if !in_rect(a, r) { a.popup = .None; return true }
-    if over(a, r.x + r.w - 38.0, r.y + 12.0, 24.0, 24.0) || over(a, r.x + r.w - 90.0, r.y + r.h - 38.0, 70.0, 26.0) {
-        a.popup = .None
-        return true
-    }
-    if over(a, r.x + r.w - 190.0, r.y + r.h - 38.0, 92.0, 26.0) {
-        if a.config_path is .Some(path) { a.open_file_request = .Some(path.clone()) }
-        return true
-    }
-    let ctrl_x = r.x + r.w - 220.0
-    let y = r.y + 62.0
-    let step = 38.0f32
-    // Row 0: Theme
-    if over(a, ctrl_x, y, 96.0, 26.0) { apply_theme_live(mut a, .Dark); return true }
-    if over(a, ctrl_x + 104.0, y, 96.0, 26.0) { apply_theme_live(mut a, .Light); return true }
-    y += step
-    // Row 1: Default shell
-    if over(a, ctrl_x, y, 200.0, 26.0) { cycle_default_shell(mut a); return true }
-    y += step
-    // Row 2: Font size
-    if over(a, ctrl_x, y, 36.0, 26.0) {
-        if a.font_size > 6.0 { a.font_size -= 1.0; a.config.appearance.font_size = a.font_size; a.config_dirty = true }
-        return true
-    }
-    if over(a, ctrl_x + 164.0, y, 36.0, 26.0) {
-        if a.font_size < 72.0 { a.font_size += 1.0; a.config.appearance.font_size = a.font_size; a.config_dirty = true }
-        return true
-    }
-    y += step
-    // Row 3: Cursor shape
-    if over(a, ctrl_x, y, 62.0, 26.0) { a.config.appearance.cursor = .Block; apply_all_sessions_config(mut a); return true }
-    if over(a, ctrl_x + 68.0, y, 62.0, 26.0) { a.config.appearance.cursor = .Beam; apply_all_sessions_config(mut a); return true }
-    if over(a, ctrl_x + 136.0, y, 64.0, 26.0) { a.config.appearance.cursor = .Underline; apply_all_sessions_config(mut a); return true }
-    y += step
-    // Row 4: Cursor blink
-    if over(a, ctrl_x + 120.0, y, 80.0, 26.0) {
-        a.config.appearance.cursor_blink = !a.config.appearance.cursor_blink
-        apply_all_sessions_config(mut a)
-        return true
-    }
-    y += step
-    // Row 5: Dim inactive panes
-    if over(a, ctrl_x + 120.0, y, 80.0, 26.0) {
-        a.dim_inactive_panes = !a.dim_inactive_panes
-        a.config.appearance.dim_inactive_panes = a.dim_inactive_panes
-        apply_all_sessions_config(mut a)
-        return true
-    }
-    y += step
-    // Row 6: Copy on select
-    if over(a, ctrl_x + 120.0, y, 80.0, 26.0) {
-        a.config.terminal.copy_on_select = !a.config.terminal.copy_on_select
-        apply_all_sessions_config(mut a)
-        return true
-    }
-    y += step
-    // Row 7: Focus pane on hover
-    if over(a, ctrl_x + 120.0, y, 80.0, 26.0) {
-        a.focus_pane_on_hover = !a.focus_pane_on_hover
-        a.config.appearance.focus_pane_on_hover = a.focus_pane_on_hover
-        apply_all_sessions_config(mut a)
-        return true
-    }
-    let _ = now
-    true
-}
-
 priv fn handle_new_worktree_click(mut a: AppState) -> bool {
     let r = centered_rect(a, WT_MODAL_W, WT_MODAL_H)
     if !in_rect(a, r) { a.popup = .None; return true }
@@ -943,14 +756,6 @@ priv fn popup_pointer(mut a: AppState, ev: ui.engine.HostEvent) -> bool needs { 
             a.popup = .None
             return true
         }
-        .SettingsModal => return handle_settings_modal_click(mut a, ev.t_ns)
-        .ShortcutsModal => {
-            let r = centered_rect(a, SHORTCUTS_W, SHORTCUTS_H)
-            if !in_rect(a, r) || over(a, r.x + r.w - 38.0, r.y + 12.0, 24.0, 24.0) || over(a, r.x + r.w - 90.0, r.y + r.h - 38.0, 70.0, 26.0) {
-                a.popup = .None
-            }
-            return true
-        }
         .NewWorktreeModal => return handle_new_worktree_click(mut a)
     }
 }
@@ -993,10 +798,6 @@ priv fn popup_keyboard(mut a: AppState, ev: ui.engine.HostEvent) -> bool {
         let mods = ui.terminal.mods_from_host(ev.mods)
         let key = ui.terminal.key_from_host(ev.a, mods)
         if key == .Some(.Escape) { a.popup = .None; return true }
-        if a.popup is .SettingsModal && mods.ctrl && !mods.shift && !mods.alt && key == .Some(.Char(',')) {
-            a.popup = .None
-            return true
-        }
     }
     true
 }

@@ -56,11 +56,12 @@ priv fn tab_title(s: vein.session.PaneSession, home: str = "") -> str {
 }
 
 priv fn tab_display_title(a: AppState, idx: u64, overflow: bool) -> str {
+    if vein.layout.is_settings_tab(a.layout,idx) { return if overflow { "${idx + 1}: Settings" } else { "Settings" } }
     let base = tab_title(a.sessions[index(a, a.layout.tabs[idx].focused_pane)], a.home_dir)
     let dup = false
     if !overflow && a.layout.tabs.len() > 1 {
         for j in 0..a.layout.tabs.len() {
-            if j != idx && tab_title(a.sessions[index(a, a.layout.tabs[j].focused_pane)], a.home_dir) == base {
+            if j != idx && !vein.layout.is_settings_tab(a.layout,j) && tab_title(a.sessions[index(a, a.layout.tabs[j].focused_pane)], a.home_dir) == base {
                 dup = true
                 break
             }
@@ -154,10 +155,11 @@ priv fn group_accent_color(color_idx: u8) -> ui.Color {
 priv fn settings_gear_x(a: AppState) -> f32 { a.width - 172.0 }
 
 priv fn settings_popup_active(a: AppState) -> bool {
-    match a.popup {
-        .SettingsMenu | .SettingsModal | .ShortcutsModal => true
-        _ => false
-    }
+    a.popup is .SettingsMenu || vein.layout.active_is_settings(a.layout)
+}
+
+priv fn tab_close_x(a: AppState,x: f32,w: f32) -> f32 {
+    if a.config.appearance.tab_close_left { x+6.0 } else { x+w-26.0 }
 }
 
 priv fn launcher_popup_active(a: AppState) -> bool {
@@ -173,7 +175,7 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
     let w = p.width
     let t = a.theme
     fill(mut v,"bar",0.0,0.0,a.width,34.0,t.bg)
-    button_icon(a,mut v,"sidebar",20.0,5.0,.LayoutLeft,16.0)
+    if a.config.sidebar.enabled { button_icon(a,mut v,"sidebar",20.0,5.0,.LayoutLeft,16.0) }
     if p.first > 0 { label(mut v,"left",55.0,7.0,16.0,"<",t.text_main,14.0,a.ui_face) }
     if p.end < a.layout.tabs.len() { label(mut v,"right",p.plus-20.0,7.0,16.0,">",t.text_main,14.0,a.ui_face) }
     let overflow = p.first > 0 || p.end < a.layout.tabs.len()
@@ -191,15 +193,22 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
         fill(mut v,"edge$i",x+w-1.0,0.0,1.0,34.0,edge)
         let title = tab_display_title(a,i,overflow)
         let tw = if i < a.title_widths.len() { a.title_widths[i] } else { title.len().to_f32()*7.0 }
-        let content = if w < 42.0 { 14.0 } else { (tw+18.0).min(w-16.0) }
+        let gap = if a.config.appearance.show_tab_indicators { 18.0 } else { 0.0 }
+        let content = if w < 42.0 { 14.0 } else { (tw+gap).min(w-16.0) }
         let start = x+(w-content)*0.5
-        let sess = a.sessions[index(a,a.layout.tabs[i].focused_pane)]
-        icon(mut v,"shell$i",start,9.5,14.0,a.icons.indicator,session_tab_indicator(a.layout.tabs[i].sync_inputs,a.layout.tabs[i].maximized_pane is .Some(_),sess))
-        if w >= 42.0 { label(mut v,"tab$i",start+18.0,7.0,content-17.0,title,if on { t.text_main } else { t.text_sub },TAB_FONT_SIZE,a.ui_face) }
+        if a.config.appearance.show_tab_indicators {
+            let id: vein.icons.IconId = if vein.layout.is_settings_tab(a.layout,i) { .Settings } else {
+                let sess = a.sessions[index(a,a.layout.tabs[i].focused_pane)]
+                session_tab_indicator(a.layout.tabs[i].sync_inputs,a.layout.tabs[i].maximized_pane is .Some(_),sess)
+            }
+            icon(mut v,"shell$i",start,9.5,14.0,a.icons.indicator,id)
+        }
+        if w >= 42.0 { label(mut v,"tab$i",start+gap,7.0,content-gap+1.0,title,if on { t.text_main } else { t.text_sub },TAB_FONT_SIZE,a.ui_face) }
         if hover && w >= 26.0 {
-            let hot = over(a,x+w-26.0,6.5,20.0,20.0)
-            fill(mut v,"closebg$i",x+w-26.0,6.5,20.0,20.0,if hot { t.surface_3 } else { t.surface_3.with_alpha(0.60) },2.0)
-            icon(mut v,"close$i",x+w-22.0,10.5,12.0,a.icons.main,.Close)
+            let cx = tab_close_x(a,x,w)
+            let hot = over(a,cx,6.5,20.0,20.0)
+            fill(mut v,"closebg$i",cx,6.5,20.0,20.0,if hot { t.surface_3 } else { t.surface_3.with_alpha(0.60) },2.0)
+            icon(mut v,"close$i",cx+4.0,10.5,12.0,a.icons.main,.Close)
         }
     }
     if p.plus+24.0 <= p.badges { button_icon(a,mut v,"new",p.plus,5.0,.Plus,14.0) }
@@ -237,41 +246,111 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
     }
 }
 
+@derive(Copy)
+priv enum SideItem { Header, Git, Worktree(u64), Launch(u64), Bookmark(u64), Cleared }
+
+priv struct SideRow { item: SideItem, text: str }
+
+priv fn sidebar_rows(a: AppState) -> Vec<SideRow> {
+    let rows: Vec<SideRow> = []
+    let cfg = a.config.sidebar
+    if cfg.show_git_status && a.git_info is .Some(info) {
+        rows.push(SideRow { item: .Header, text: "GIT" })
+        rows.push(SideRow { item: .Git, text: vein.git.label(info) })
+    }
+    if cfg.show_worktrees {
+        rows.push(SideRow { item: .Header, text: "WORKTREES" })
+        for i in 0..a.worktrees.len() {
+            if i >= 4 { break }
+            let wt = a.worktrees[i]
+            rows.push(SideRow { item: .Worktree(i), text: if wt.branch.is_empty() { path_basename(wt.path) } else { wt.branch.clone() } })
+        }
+    }
+    if cfg.show_launch_configs {
+        rows.push(SideRow { item: .Header, text: "TAB CONFIGS" })
+        for i in 0..a.launch_configs.len() {
+            if i >= 4 { break }
+            rows.push(SideRow { item: .Launch(i), text: a.launch_configs[i].name.clone() })
+        }
+    }
+    if cfg.show_bookmarks {
+        rows.push(SideRow { item: .Header, text: "BOOKMARKS" })
+        let idx = index(a,active(a))
+        if idx < a.sessions.len() && !vein.layout.active_is_settings(a.layout) {
+            let sess = a.sessions[idx]
+            let count = 0u64
+            if sess.cleared_block is .Some(cb) && cb.bookmarked {
+                rows.push(SideRow { item: .Cleared, text: "Cleared block" })
+                count += 1
+            }
+            for i in 0..sess.blocks.blocks.len() {
+                if count >= 5 { break }
+                let b = sess.blocks.blocks[i]
+                if b.bookmarked {
+                    let cmd = vein.blocks.extract_block_command(sess.pane.term,b)
+                    rows.push(SideRow { item: .Bookmark(i), text: if cmd.is_empty() { "Block ${b.id}" } else { cmd } })
+                    count += 1
+                }
+            }
+        }
+    }
+    rows
+}
+
+priv fn sidebar_sections_height(a: AppState) -> f32 { sidebar_rows(a).len().to_f32()*SIDEBAR_ROW_H }
+
+priv fn files_list_y(a: AppState) -> f32 { 65.0+sidebar_sections_height(a) }
+
 priv fn files(a: AppState,mut v: ui.View<u8>) {
     let t = a.theme
-    fill(mut v,"files",0.0,34.0,251.0,a.height-34.0,t.bg)
-    fill(mut v,"sideedge",250.0,34.0,1.0,a.height-34.0,t.outline)
-    button_icon(a,mut v,"parent",168.0,40.0,.ChevronUp,16.0)
-    button_icon(a,mut v,"refresh",192.0,40.0,.Refresh,16.0)
-    button_icon(a,mut v,"hide",216.0,40.0,.Close,14.0)
+    let sx = sidebar_x(a)
+    let sw = sidebar_w(a)
+    let edge = if a.config.sidebar.position == .Left { sx+sw-1.0 } else { sx }
+    fill(mut v,"files",sx,34.0,sw,a.height-34.0,t.bg)
+    fill(mut v,"sideedge",edge,34.0,1.0,a.height-34.0,t.outline)
+    let rows = sidebar_rows(a)
+    let width = (sw-21.0).max(0.0)
+    for i in 0..rows.len() {
+        let y = 34.0+i.to_f32()*SIDEBAR_ROW_H
+        if y >= a.height { break }
+        let header = rows[i].item is .Header
+        if !header && over(a,sx+10.0,y,width,SIDEBAR_ROW_H) { fill(mut v,"sidehot$i",sx+10.0,y,width,SIDEBAR_ROW_H,t.surface_1,4.0) }
+        label(mut v,"side$i",sx+16.0,y+4.0,(width-12.0).max(0.0),rows[i].text,if header { t.text_sub } else { t.text_main },if header { 11.0 } else { 13.0 },if header { a.ui_semibold_face } else { a.ui_face })
+    }
+    if !a.config.sidebar.show_files { return }
+    let top = files_list_y(a)
+    let by = top-25.0
+    button_icon(a,mut v,"parent",sx+sw-83.0,by,.ChevronUp,16.0)
+    button_icon(a,mut v,"refresh",sx+sw-59.0,by,.Refresh,16.0)
+    button_icon(a,mut v,"hide",sx+sw-35.0,by,.Close,14.0)
     if a.tree.entries.is_empty() { return }
     let root = a.tree.entries[0]
-    fill(mut v,"folderbg",10.0,40.0,158.0,25.0,t.fg_overlay_4,4.0)
-    icon(mut v,"expand",18.0,44.0,16.0,a.icons.main,if root.expanded { .ChevronDown } else { .ChevronRight })
-    icon(mut v,"folder",38.0,44.0,16.0,a.icons.main,.Folder)
-    label(mut v,"root",62.0,42.5,102.0,root.display_name,t.text_main,14.0,a.ui_face)
-    if a.height <= SIDEBAR_LIST_Y+SIDEBAR_BOTTOM_PAD { return }
-    let area = at(mut v,"list",10.0,SIDEBAR_LIST_Y,230.0,a.height-SIDEBAR_LIST_Y-SIDEBAR_BOTTOM_PAD)
+    fill(mut v,"folderbg",sx+10.0,by,(sw-93.0).max(0.0),25.0,t.fg_overlay_4,4.0)
+    icon(mut v,"expand",sx+18.0,by+4.0,16.0,a.icons.main,if root.expanded { .ChevronDown } else { .ChevronRight })
+    icon(mut v,"folder",sx+38.0,by+4.0,16.0,a.icons.main,.Folder)
+    label(mut v,"root",sx+62.0,by+2.5,(sw-149.0).max(0.0),root.display_name,t.text_main,14.0,a.ui_face)
+    if a.height <= top+SIDEBAR_BOTTOM_PAD { return }
+    let area = at(mut v,"list",sx+10.0,top,width,a.height-top-SIDEBAR_BOTTOM_PAD)
     let clip = v.open_stack("tree",ui.Box.fill().with_style(v.style(ui.Style { clip_children: true })))
     let first = (a.tree.scroll_offset/SIDEBAR_ROW_H).to_u64()
     for i in first+1..a.tree.entries.len() {
         let row = a.tree.entries[i]
         let y = (i-1).to_f32()*SIDEBAR_ROW_H-a.tree.scroll_offset
-        if y >= a.height-SIDEBAR_LIST_Y-SIDEBAR_BOTTOM_PAD { break }
+        if y >= a.height-top-SIDEBAR_BOTTOM_PAD { break }
         let x = 8.0+row.depth.to_f32()*16.0
-        if x+44.0 >= 230.0 { continue }
-        let hot = a.y >= SIDEBAR_LIST_Y && a.y < a.height-SIDEBAR_BOTTOM_PAD && over(a,10.0,SIDEBAR_LIST_Y+y,230.0,SIDEBAR_ROW_H)
-        if hot { fill(mut v,"hover$i",0.0,y,230.0,SIDEBAR_ROW_H,t.surface_1,4.0) }
+        if x+44.0 >= width { continue }
+        let hot = a.y >= top && a.y < a.height-SIDEBAR_BOTTOM_PAD && over(a,sx+10.0,top+y,width,SIDEBAR_ROW_H)
+        if hot { fill(mut v,"hover$i",0.0,y,width,SIDEBAR_ROW_H,t.surface_1,4.0) }
         if row.is_dir { icon(mut v,"chev$i",x,y+4.0,16.0,a.icons.sub,if row.expanded { .ChevronDown } else { .ChevronRight }) }
         icon(mut v,"type$i",x+20.0,y+4.0,16.0,a.icons.sub,if row.is_dir { .Folder } else { .File })
-        label(mut v,"file$i",x+44.0,y+1.5,186.0-x,row.display_name,if hot { t.text_main } else { t.text_sub },14.0,a.ui_face)
+        label(mut v,"file$i",x+44.0,y+1.5,width-44.0-x,row.display_name,if hot { t.text_main } else { t.text_sub },14.0,a.ui_face)
     }
     v.end(move clip)
     v.end(move area)
 }
 
 priv fn folder_name(a: AppState) -> str {
-    let cwd = a.sessions[index(a,active(a))].cwd
+    let cwd = current_dir(a)
     let display = if cwd.is_empty() { "" } else { vein.config.display_dir_name(cwd, a.home_dir) }
     vein.git.truncate_from_beginning(display, 40)
 }
@@ -286,12 +365,79 @@ priv fn chip(a: AppState,mut v: ui.View<u8>,key: str,x: f32,w: f32,id: vein.icon
     label(mut v,"label$key",x+9.0+size,y+CHIP_H/2.0-size*0.66,w-size-14.0,text,a.theme.text_main,size,a.ui_semibold_face)
 }
 
+priv fn clock_display_text(a: AppState) -> str {
+    if !a.config.bottom_bar.clock_12h { return a.clock_text.clone() }
+    let parts = a.clock_text.split(":")
+    if parts.len() != 2 { return a.clock_text.clone() }
+    try { vein.git.format_hhmm_12h(std.num.parse_u64(parts[0])?,std.num.parse_u64(parts[1])?) }
+    catch {
+        std.Malformed { .. } => a.clock_text.clone()
+        std.Overflow { .. } => a.clock_text.clone()
+    }
+}
+
+priv fn pane_info_text(a: AppState) -> str {
+    let count = rects(a).len()
+    let unit = if count == 1 { "pane" } else { "panes" }
+    "$count $unit · ${a.font_size.to_u64()}pt"
+}
+
+priv fn shell_chip(a: AppState) -> (vein.icons.IconId,str) {
+    let i = active_session_idx(a)
+    if i >= a.sessions.len() { return (.Terminal,"Shell") }
+    let sess = a.sessions[i]
+    let kind = sess.shell_kind
+    let name = match kind {
+        .PowerShell => "PowerShell"
+        .WindowsPowerShell => "Windows PowerShell"
+        .Cmd => "Command Prompt"
+        .GitBash => "Git Bash"
+        .Wsl => "WSL"
+        .Default => if sess.is_powershell { "PowerShell" } else if sess.shell_program is .Some(p) { path_basename(p) } else { "Shell" }
+    }
+    (if kind == .Default && sess.is_powershell { .PowerShell } else { vein.shells.shell_icon(kind) },name)
+}
+
+priv fn chip_advance(width: f32) -> f32 { if width >= 32.0 { width+8.0 } else { 0.0 } }
+
+priv fn left_chip_positions(a: AppState) -> (f32,f32,f32) {
+    let x = term_x(a)+12.0
+    let git = x+if a.config.bottom_bar.show_cwd { chip_advance(a.cwd_width) } else { 0.0 }
+    let shell = git+if a.config.bottom_bar.show_git_branch && a.git_info is .Some(_) { chip_advance(a.git_width) } else { 0.0 }
+    (x,git,shell)
+}
+
 priv fn context_bar(a: AppState,mut v: ui.View<u8>) {
+    let bar = a.config.bottom_bar
+    if !bar.visible { return }
     let tx = term_x(a)
-    fill(mut v,"context",tx,a.height-34.0,a.width-tx,34.0,a.theme.bg)
-    chip(a,mut v,"cwd",tx+12.0,a.cwd_width,.Folder,folder_name(a))
-    if a.git_info is .Some(info) { chip(a,mut v,"branch",tx+20.0+a.cwd_width,a.git_width,.GitBranch,vein.git.label(info)) }
-    chip(a,mut v,"clock",a.width-12.0-a.clock_width,a.clock_width,.Clock,a.clock_text)
+    let tw = term_w(a)
+    fill(mut v,"context",tx,a.height-34.0,tw,34.0,a.theme.bg)
+    let (cwd,git,x) = left_chip_positions(a)
+    if bar.show_cwd { chip(a,mut v,"cwd",cwd,a.cwd_width,.Folder,folder_name(a)) }
+    if bar.show_git_branch && a.git_info is .Some(info) {
+        chip(a,mut v,"branch",git,a.git_width,.GitBranch,vein.git.label_with_dirty(info,bar.show_git_dirty))
+    }
+    if bar.show_shell {
+        let (id,name) = shell_chip(a)
+        chip(a,mut v,"shellchip",x,a.shell_chip_width,id,name)
+        x += chip_advance(a.shell_chip_width)
+    }
+    if bar.show_user && !a.username_text.is_empty() {
+        chip(a,mut v,"user",x,a.user_chip_width,.Terminal,a.username_text)
+        x += chip_advance(a.user_chip_width)
+    }
+    if bar.show_host && !a.hostname_text.is_empty() { chip(a,mut v,"host",x,a.host_chip_width,.Layers,a.hostname_text) }
+    let rx = tx+tw-12.0
+    if bar.show_clock {
+        chip(a,mut v,"clock",rx-a.clock_width,a.clock_width,.Clock,clock_display_text(a))
+        rx -= chip_advance(a.clock_width)
+    }
+    if bar.show_date && !a.date_text.is_empty() {
+        chip(a,mut v,"date",rx-a.date_chip_width,a.date_chip_width,.Clock,a.date_text)
+        rx -= chip_advance(a.date_chip_width)
+    }
+    if bar.show_pane_count { chip(a,mut v,"panes",rx-a.pane_chip_width,a.pane_chip_width,.Layers,pane_info_text(a)) }
 }
 
 @derive(Copy)
@@ -426,7 +572,7 @@ priv fn custom_hover_pill(hl: vein.session.HoveredLink, t: vein.theme.VeinTheme,
     v.end(move g)
 }
 
-priv fn overlays(layout: BlockLayout,s: vein.session.PaneSession,t: vein.theme.VeinTheme,w: f32,h: f32,mono_face: u8,cell_w_ratio: f32,mut v: ui.View<u8>) {
+priv fn overlays(show_tooltip: bool,layout: BlockLayout,s: vein.session.PaneSession,t: vein.theme.VeinTheme,w: f32,h: f32,mono_face: u8,cell_w_ratio: f32,mut v: ui.View<u8>) {
     let top = first_row(s)
     let m = s.pane.metrics
     let rows = s.pane.term.rows()
@@ -461,21 +607,29 @@ priv fn overlays(layout: BlockLayout,s: vein.session.PaneSession,t: vein.theme.V
             let ul_w = (hl.end_col - hl.start_col).to_f32() * m.cell_w
             fill(mut v, "chover_ul", ul_x, ul_y, ul_w, 1.0, t.accent)
         }
-        custom_hover_pill(hl, t, w, h, rows, mono_face, cell_w_ratio, mut v)
+        if show_tooltip { custom_hover_pill(hl, t, w, h, rows, mono_face, cell_w_ratio, mut v) }
     }
 }
 
 pub fn draw(a: AppState,mut v: ui.View<u8>) {
     let root = v.open_stack("vein",ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(a.theme.split_border) })))
     tabs(a,mut v)
-    if a.sidebar_open { files(a,mut v) }
+    if sidebar_w(a) > 0.0 { files(a,mut v) }
     context_bar(a,mut v)
+    if vein.layout.active_is_settings(a.layout) { draw_settings_tab(a,mut v) } else { draw_panes(a,mut v) }
+    fill(mut v,"edge",0.0,34.0,a.width,1.0,a.theme.fg_overlay_4)
+    draw_toast(a,mut v)
+    draw_popup(a,mut v)
+    v.end(move root)
+}
+
+priv fn draw_panes(a: AppState,mut v: ui.View<u8>) {
     let visible = rects(a)
     for r in visible {
         let i = index(a,r.pane_id)
         let on = r.pane_id == active(a)
-        let w = r.w - if r.x+r.w < a.width { 1.0 } else { 0.0 }
-        let h = r.h - if r.y+r.h < a.height-34.0 { 1.0 } else { 0.0 }
+        let w = r.w - if r.x+r.w < term_x(a)+term_w(a) { 1.0 } else { 0.0 }
+        let h = r.h - if r.y+r.h < a.height-bottom_bar_h(a) { 1.0 } else { 0.0 }
         let outer = at(mut v,"pane${r.pane_id}",r.x,r.y,w,h)
         let inner = v.open_stack("clip",ui.Box.fill().with_style(v.style(ui.Style { clip_children: true })))
         let offset = strip(visible.len())
@@ -501,9 +655,9 @@ pub fn draw(a: AppState,mut v: ui.View<u8>) {
         if h > offset {
             let body = at(mut v,"body",0.0,offset,w,h-offset)
             let clip = v.open_stack("terminal",ui.Box.fill().with_style(v.style(ui.Style { clip_children: true })))
-            let layout = block_layout(a.sessions[i],h-offset)
-            segmented(a,a.sessions[i],layout,r.x,r.y+offset,w,h-offset,bg,mut v)
-            overlays(layout,a.sessions[i],a.theme,w,h-offset,a.mono_face,a.cell_w_ratio,mut v)
+            let layout = block_layout(a.sessions[i],h-offset,a.config.appearance.compact_mode)
+            segmented(a,a.sessions[i],layout,r.x,r.y+offset,w,h-offset,bg,mut v,a.config.appearance.show_block_dividers)
+            overlays(a.config.terminal.show_link_tooltip,layout,a.sessions[i],a.theme,w,h-offset,a.mono_face,a.cell_w_ratio,mut v)
             v.end(move clip)
             v.end(move body)
         }
@@ -520,18 +674,18 @@ pub fn draw(a: AppState,mut v: ui.View<u8>) {
     }
     let active_div: Option<vein.layout.SplitDivider> = if a.dragging_split is .Some(d) { .Some(d) } else { a.hovered_divider }
     if active_div is .Some(div) {
-        let body_h = (a.height-68.0).max(1.0)
-        if vein.layout.divider_rect(a.layout,div.entry_index,term_x(a),34.0,a.width-term_x(a),body_h) is .Some(dr) {
+        let body_h = (a.height-34.0-bottom_bar_h(a)).max(1.0)
+        if vein.layout.divider_rect(a.layout,div.entry_index,term_x(a),34.0,term_w(a),body_h) is .Some(dr) {
             fill(mut v,"div_hi",dr.x,dr.y,dr.w,dr.h,a.theme.divider_hover)
         }
     }
-    fill(mut v,"edge",0.0,34.0,a.width,1.0,a.theme.fg_overlay_4)
-    draw_popup(a, mut v)
+}
+
+priv fn draw_toast(a: AppState,mut v: ui.View<u8>) {
     if a.toast_until > 0 {
         let width = (a.toast.len().to_f32()*6.5+28.0).min(a.width-20.0)
         let x = (a.width-width)*0.5
         card(mut v,"toast",x,50.0,width,36.0,a.theme.toast,a.theme.surface_3,6.0,true)
         label(mut v,"message",x+14.0,59.0,width-24.0,a.toast,a.theme.text_main,12.0,a.ui_face)
     }
-    v.end(move root)
 }

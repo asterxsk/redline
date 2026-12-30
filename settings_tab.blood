@@ -1,0 +1,552 @@
+namespace vein.app
+
+@derive(Copy, Eq, Show)
+pub enum SettingsCategory { Appearance, Sidebar, BottomBar, Features, Shortcuts, Config }
+
+priv fn open_settings_page(mut a: AppState, cat: SettingsCategory) {
+    a.popup = .None
+    a.settings_category = cat
+    a.settings_scroll = 0.0
+    a.settings_search = ""
+    a.settings_search_focused = false
+    let _ = vein.layout.open_settings_tab(mut a.layout)
+    a.dirty = true
+}
+
+priv fn sync_settings(mut a: AppState) {
+    a.persisted_config = a.config.clone()
+    a.font_size = a.config.appearance.font_size
+    a.dim_inactive_panes = a.config.appearance.dim_inactive_panes
+    a.focus_pane_on_hover = a.config.appearance.focus_pane_on_hover
+    apply_all_sessions_config(mut a)
+    a.config_dirty = true
+    a.dirty = true
+}
+
+priv fn reset_settings(mut a: AppState, cat: SettingsCategory) {
+    match cat {
+        .Appearance => {
+            a.config.appearance = vein.config.AppearanceConfig {}
+            apply_theme_live(mut a, .Dark)
+            a.font_reload_request = true
+        }
+        .Sidebar => a.config.sidebar = vein.config.SidebarConfig {}
+        .BottomBar => a.config.bottom_bar = vein.config.BottomBarConfig {}
+        .Features => a.config.terminal = vein.config.TerminalConfig {}
+        .Shortcuts => return
+        .Config => {
+            a.config = vein.config.VeinConfig {}
+            apply_theme_live(mut a, .Dark)
+            a.font_reload_request = true
+        }
+    }
+    if cat == .Sidebar || cat == .Config { a.tree_refresh = true }
+    sync_settings(mut a)
+}
+
+priv fn settings_title(cat: SettingsCategory) -> str {
+    match cat {
+        .Appearance => "Appearance"
+        .Sidebar => "Sidebar"
+        .BottomBar => "Bottom Bar"
+        .Features => "Features"
+        .Shortcuts => "Keyboard Shortcuts"
+        .Config => "Configuration"
+    }
+}
+
+priv fn settings_subtitle(cat: SettingsCategory) -> str {
+    match cat {
+        .Appearance => "Colors, typography, panes and tabs"
+        .Sidebar => "Layout and explorer sections"
+        .BottomBar => "Choose which details appear below the terminal"
+        .Features => "Sessions, scrolling and clipboard behavior"
+        .Shortcuts => "Key bindings by action"
+        .Config => "Manage local files and defaults"
+    }
+}
+
+priv fn cycle_settings_font(mut a: AppState) {
+    let fonts: [str; 7] = ["JetBrainsMono NFM", "Cascadia Mono", "Consolas", "Fira Code", "Hack", "DejaVu Sans Mono", "Courier New"]
+    let next: u64 = 0
+    for i in 0..7 {
+        if a.config.appearance.font_name == fonts[i] { next = (i + 1) % 7 }
+    }
+    a.config.appearance.font_name = fonts[next].clone()
+    a.font_reload_request = true
+}
+
+priv fn next_history_size(current: u64, increase: bool) -> u64 {
+    let sizes: [u64; 6] = [1000, 5000, 10000, 25000, 50000, 100000]
+    let previous: u64 = 1000
+    for size in sizes {
+        if increase && size > current { return size }
+        if size < current { previous = size }
+    }
+    if increase { 100000 } else { previous }
+}
+
+priv fn line_height_text(value: f32) -> str {
+    let n = (value * 100.0 + 0.5).to_u64()
+    let fraction = n % 100
+    if fraction < 10 { "${n / 100}.0$fraction" } else { "${n / 100}.$fraction" }
+}
+
+@derive(Copy, Eq, Show)
+priv enum SettingId {
+    Theme, FontName, FontSize, LineHeightRatio, Cursor, CursorBlink, CompactMode, ShowBlockDividers, WindowPadding, AltScreenPadding, DimInactivePanes, FocusPaneOnHover, ShowTabIndicators, TabCloseLeft, PreserveTabGroupColor, Enabled, OpenOnStartup, Position, Width, ShowFiles, ShowHiddenFiles, DirsFirst, ShowGitStatus, ShowWorktrees, ShowLaunchConfigs, ShowBookmarks, Visible, ShowCwd, ShowGitBranch, ShowGitDirty, ShowShell, ShowUser, ShowHost, ShowDate, ShowClock, Clock12h, ShowPaneCount, Shell, StartupDir, NewTabPlacement, ScrollbackLines, ScrollLines, CopyOnSelect, MiddleClickPaste, SmartSelection, MouseReporting, Osc52Mode, ShowLinkTooltip, PreserveInputFocusOnBlockSelect, AudibleBell,
+    Shortcut, OpenFile, Reload, OpenFolder, Logs, ResetAll
+}
+
+priv enum SettingControl {
+    Toggle(bool),
+    Segments { first: str, second: str, third: str, selected: u64 },
+    Step(str),
+    Button(str),
+    Action(str),
+    Keycap(str)
+}
+
+priv struct SettingRow { id: SettingId, title: str, detail: str, control: SettingControl }
+
+priv fn add_setting(mut rows: Vec<SettingRow>, query: str, cat: SettingsCategory, id: SettingId, title: str, detail: str, move control: SettingControl) {
+    if !query.is_empty() && !title.lower().contains(query) && !detail.lower().contains(query) && !settings_title(cat).lower().contains(query) {
+        if control is .Keycap(keys) {
+            if !keys.lower().contains(query) { return }
+        } else { return }
+    }
+    rows.push(SettingRow { id, title: title.clone(), detail: detail.clone(), control: move control })
+}
+
+priv fn settings_rows(a: AppState) -> Vec<SettingRow> {
+    let rows: Vec<SettingRow> = []
+    let query = a.settings_search.trim().lower()
+    let searching = !query.is_empty()
+    if searching || a.settings_category == .Appearance {
+        add_setting(mut rows, query, .Appearance, .Theme, "Theme", "Terminal and interface colors", .Segments { first: "Dark", second: "Light", third: "", selected: if a.config.appearance.theme == .Dark { 0 } else if a.config.appearance.theme == .Light { 1 } else { 3 } })
+        add_setting(mut rows, query, .Appearance, .FontName, "Terminal font", "Cycle through font families", .Button(a.config.appearance.font_name.clone()))
+        add_setting(mut rows, query, .Appearance, .FontSize, "Font size", "Terminal text size in points", .Step("${a.config.appearance.font_size.to_u64()} pt"))
+        add_setting(mut rows, query, .Appearance, .LineHeightRatio, "Line height", "Spacing between text lines", .Step(line_height_text(a.config.appearance.line_height_ratio)))
+        add_setting(mut rows, query, .Appearance, .Cursor, "Cursor style", "Shape of the terminal cursor", .Segments { first: "Block", second: "Beam", third: "Underline", selected: if a.config.appearance.cursor == .Block { 0 } else if a.config.appearance.cursor == .Beam { 1 } else if a.config.appearance.cursor == .Underline { 2 } else { 3 } })
+        add_setting(mut rows, query, .Appearance, .CursorBlink, "Blinking cursor", "Blink while waiting for input", .Toggle(a.config.appearance.cursor_blink))
+        add_setting(mut rows, query, .Appearance, .CompactMode, "Compact mode", "Reduce block padding", .Toggle(a.config.appearance.compact_mode))
+        add_setting(mut rows, query, .Appearance, .ShowBlockDividers, "Show block dividers", "Separate commands with a line", .Toggle(a.config.appearance.show_block_dividers))
+        add_setting(mut rows, query, .Appearance, .WindowPadding, "Window padding", "Space around the terminal in pixels", .Step("${a.config.appearance.window_padding.to_u64()} px"))
+        add_setting(mut rows, query, .Appearance, .AltScreenPadding, "Alt-screen padding", "Padding for full-screen programs", .Step("${a.config.appearance.alt_screen_padding.to_u64()} px"))
+        add_setting(mut rows, query, .Appearance, .DimInactivePanes, "Dim inactive panes", "Soften unfocused panes", .Toggle(a.config.appearance.dim_inactive_panes))
+        add_setting(mut rows, query, .Appearance, .FocusPaneOnHover, "Focus pane on hover", "Follow the mouse between panes", .Toggle(a.config.appearance.focus_pane_on_hover))
+        add_setting(mut rows, query, .Appearance, .ShowTabIndicators, "Show tab indicators", "Display tab activity markers", .Toggle(a.config.appearance.show_tab_indicators))
+        add_setting(mut rows, query, .Appearance, .TabCloseLeft, "Tab close button side", "Position the close icon", .Segments { first: "Right", second: "Left", third: "", selected: if a.config.appearance.tab_close_left { 1 } else { 0 } })
+        add_setting(mut rows, query, .Appearance, .PreserveTabGroupColor, "Preserve tab group color", "Keep the group accent on tabs", .Toggle(a.config.appearance.preserve_tab_group_color))
+    }
+    if searching || a.settings_category == .Sidebar {
+        add_setting(mut rows, query, .Sidebar, .Enabled, "Enable sidebar", "Allow the sidebar to open", .Toggle(a.config.sidebar.enabled))
+        add_setting(mut rows, query, .Sidebar, .OpenOnStartup, "Open sidebar on startup", "Start with the sidebar expanded", .Toggle(a.config.sidebar.open_on_startup))
+        add_setting(mut rows, query, .Sidebar, .Position, "Sidebar position", "Dock the sidebar to an edge", .Segments { first: "Left", second: "Right", third: "", selected: if a.config.sidebar.position == .Left { 0 } else if a.config.sidebar.position == .Right { 1 } else { 3 } })
+        add_setting(mut rows, query, .Sidebar, .Width, "Sidebar width", "Panel width in pixels", .Step("${a.config.sidebar.width.to_u64()} px"))
+        add_setting(mut rows, query, .Sidebar, .ShowFiles, "Files explorer", "Browse the working directory", .Toggle(a.config.sidebar.show_files))
+        add_setting(mut rows, query, .Sidebar, .ShowHiddenFiles, "Show hidden files", "Include dotfiles in the tree", .Toggle(a.config.sidebar.show_hidden_files))
+        add_setting(mut rows, query, .Sidebar, .DirsFirst, "Sort directories first", "List folders before files", .Toggle(a.config.sidebar.dirs_first))
+        add_setting(mut rows, query, .Sidebar, .ShowGitStatus, "Git status section", "Show repository changes", .Toggle(a.config.sidebar.show_git_status))
+        add_setting(mut rows, query, .Sidebar, .ShowWorktrees, "Git worktrees section", "Browse linked working trees", .Toggle(a.config.sidebar.show_worktrees))
+        add_setting(mut rows, query, .Sidebar, .ShowLaunchConfigs, "Tab launch configs section", "Show saved tab layouts", .Toggle(a.config.sidebar.show_launch_configs))
+        add_setting(mut rows, query, .Sidebar, .ShowBookmarks, "Bookmarked blocks section", "List saved command blocks", .Toggle(a.config.sidebar.show_bookmarks))
+    }
+    if searching || a.settings_category == .BottomBar {
+        add_setting(mut rows, query, .BottomBar, .Visible, "Show bottom bar", "Display the status strip", .Toggle(a.config.bottom_bar.visible))
+        add_setting(mut rows, query, .BottomBar, .ShowCwd, "Working directory chip", "Show the current path", .Toggle(a.config.bottom_bar.show_cwd))
+        add_setting(mut rows, query, .BottomBar, .ShowGitBranch, "Git branch chip", "Display the active branch", .Toggle(a.config.bottom_bar.show_git_branch))
+        add_setting(mut rows, query, .BottomBar, .ShowGitDirty, "Git dirty & ahead/behind status", "Show changes and upstream counts", .Toggle(a.config.bottom_bar.show_git_dirty))
+        add_setting(mut rows, query, .BottomBar, .ShowShell, "Active shell chip", "Display the running shell", .Toggle(a.config.bottom_bar.show_shell))
+        add_setting(mut rows, query, .BottomBar, .ShowUser, "Username chip", "Show the current user", .Toggle(a.config.bottom_bar.show_user))
+        add_setting(mut rows, query, .BottomBar, .ShowHost, "Hostname chip", "Show the computer name", .Toggle(a.config.bottom_bar.show_host))
+        add_setting(mut rows, query, .BottomBar, .ShowDate, "Date chip", "Display the local date", .Toggle(a.config.bottom_bar.show_date))
+        add_setting(mut rows, query, .BottomBar, .ShowClock, "Clock chip", "Display the local time", .Toggle(a.config.bottom_bar.show_clock))
+        add_setting(mut rows, query, .BottomBar, .Clock12h, "12-hour clock format", "Use AM and PM", .Toggle(a.config.bottom_bar.clock_12h))
+        add_setting(mut rows, query, .BottomBar, .ShowPaneCount, "Pane & font info chip", "Show pane count and text size", .Toggle(a.config.bottom_bar.show_pane_count))
+    }
+    if searching || a.settings_category == .Features {
+        add_setting(mut rows, query, .Features, .Shell, "Default shell", "Cycle through detected shells", .Button(shell_setting_label(a)))
+        add_setting(mut rows, query, .Features, .StartupDir, "New session directory", "Choose where sessions start", .Segments { first: "Home", second: "Previous", third: "", selected: if a.config.terminal.startup_dir == .Home { 0 } else if a.config.terminal.startup_dir == .Previous { 1 } else { 3 } })
+        add_setting(mut rows, query, .Features, .NewTabPlacement, "New tab placement", "Insert new tabs at this position", .Segments { first: "End", second: "After current", third: "", selected: if a.config.terminal.new_tab_placement == .End { 0 } else if a.config.terminal.new_tab_placement == .AfterCurrent { 1 } else { 3 } })
+        add_setting(mut rows, query, .Features, .ScrollbackLines, "Scrollback lines", "History retained per session", .Step("${a.config.terminal.scrollback_lines}"))
+        add_setting(mut rows, query, .Features, .ScrollLines, "Mouse wheel scroll lines", "Lines per wheel step", .Step("${a.config.terminal.scroll_lines}"))
+        add_setting(mut rows, query, .Features, .CopyOnSelect, "Copy on select", "Copy highlighted text automatically", .Toggle(a.config.terminal.copy_on_select))
+        add_setting(mut rows, query, .Features, .MiddleClickPaste, "Middle-click paste", "Paste with the middle mouse button", .Toggle(a.config.terminal.middle_click_paste))
+        add_setting(mut rows, query, .Features, .SmartSelection, "Smart double-click selection", "Select related text together", .Toggle(a.config.terminal.smart_selection))
+        add_setting(mut rows, query, .Features, .MouseReporting, "Mouse reporting", "Send mouse events to terminal programs", .Toggle(a.config.terminal.mouse_reporting))
+        add_setting(mut rows, query, .Features, .Osc52Mode, "Clipboard access (OSC 52)", "Allow programs to write the clipboard", .Segments { first: "Write only", second: "Disabled", third: "", selected: if a.config.terminal.osc52_mode == .WriteOnly { 0 } else if a.config.terminal.osc52_mode == .Disabled { 1 } else { 3 } })
+        add_setting(mut rows, query, .Features, .ShowLinkTooltip, "Show link hover tooltip", "Preview the link destination", .Toggle(a.config.terminal.show_link_tooltip))
+        add_setting(mut rows, query, .Features, .PreserveInputFocusOnBlockSelect, "Preserve input focus on block select", "Keep typing in the prompt", .Toggle(a.config.terminal.preserve_input_focus_on_block_select))
+        add_setting(mut rows, query, .Features, .AudibleBell, "Audible bell", "Play a sound on terminal alerts", .Toggle(a.config.terminal.audible_bell))
+    }
+    if searching || a.settings_category == .Shortcuts {
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "New tab", "Tabs", .Keycap("Ctrl Shift T"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Reopen closed session", "Tabs", .Keycap("Ctrl Alt T"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Close pane or tab", "Tabs", .Keycap("Ctrl Shift W"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Next tab", "Tabs", .Keycap("Ctrl Tab / Ctrl PageDown"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Previous tab", "Tabs", .Keycap("Ctrl Shift Tab / Ctrl PageUp"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Select tab by number", "Tabs", .Keycap("Ctrl 1–8"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Select last tab", "Tabs", .Keycap("Ctrl 9"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Move tab left or right", "Tabs", .Keycap("Ctrl Shift Left / Right"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Split right", "Panes", .Keycap("Ctrl Shift D"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Split down", "Panes", .Keycap("Ctrl Shift E"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Focus adjacent pane", "Panes", .Keycap("Ctrl Alt Arrow"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Previous or next pane", "Panes", .Keycap("Ctrl Shift [ / ]"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Maximize pane", "Panes", .Keycap("Ctrl Shift Enter"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Sync inputs", "Panes", .Keycap("Ctrl Alt I"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Find in pane or block", "Find", .Keycap("Ctrl Shift F"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Next or previous match", "Find", .Keycap("Enter / Shift Enter"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Close search", "Find", .Keycap("Esc"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Copy selection", "Clipboard & Clear", .Keycap("Ctrl Shift C"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Paste", "Clipboard & Clear", .Keycap("Ctrl Shift V"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Copy block output", "Clipboard & Clear", .Keycap("Ctrl Alt Shift C"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Clear blocks", "Clipboard & Clear", .Keycap("Ctrl Shift K"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Select previous or next block", "Blocks & Scroll", .Keycap("Ctrl Up / Down"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Scroll to block start or end", "Blocks & Scroll", .Keycap("Ctrl Shift Up / Down"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Bookmark selected block", "Blocks & Scroll", .Keycap("Ctrl Shift B"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Scroll one page", "Blocks & Scroll", .Keycap("Shift PageUp / PageDown"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Scroll to top or bottom", "Blocks & Scroll", .Keycap("Shift Home / End"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Toggle files sidebar", "Sidebar & Settings", .Keycap("Ctrl Shift B"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Open settings", "Sidebar & Settings", .Keycap("Ctrl ,"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Increase font size", "Zoom & Selection", .Keycap("Ctrl ="))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Decrease font size", "Zoom & Selection", .Keycap("Ctrl -"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Reset font size", "Zoom & Selection", .Keycap("Ctrl 0"))
+        add_setting(mut rows, query, .Shortcuts, .Shortcut, "Copy selected text", "Zoom & Selection", .Keycap("Ctrl C"))
+    }
+    if searching || a.settings_category == .Config {
+        add_setting(mut rows, query, .Config, .OpenFile, "Open settings.toml", if a.config_path is .Some(path) { path.clone() } else { "No file loaded" }, .Action("Open file"))
+        add_setting(mut rows, query, .Config, .Reload, "Reload configuration", "Read settings from disk", .Action("Reload"))
+        add_setting(mut rows, query, .Config, .OpenFolder, "Open launch configs folder", "Browse saved tab layouts", .Action("Open folder"))
+        add_setting(mut rows, query, .Config, .Logs, "View Vein logs", "Inspect application diagnostics", .Action("View logs"))
+        add_setting(mut rows, query, .Config, .ResetAll, "Reset all settings to defaults", "Restore every section", .Action("Reset all"))
+    }
+    rows
+}
+
+priv fn change_setting(mut a: AppState, id: SettingId, part: u64) {
+    match id {
+        .Theme => apply_theme_live(mut a, if part == 0 { .Dark } else { .Light })
+        .FontName => cycle_settings_font(mut a)
+        .FontSize => a.config.appearance.font_size = (a.config.appearance.font_size + if part == 1 { 1.0 } else { -1.0 }).max(6.0).min(72.0)
+        .LineHeightRatio => a.config.appearance.line_height_ratio = (a.config.appearance.line_height_ratio + if part == 1 { 0.05 } else { -0.05 }).max(0.8).min(3.0)
+        .Cursor => a.config.appearance.cursor = if part == 0 { .Block } else if part == 1 { .Beam } else { .Underline }
+        .CursorBlink => a.config.appearance.cursor_blink = !a.config.appearance.cursor_blink
+        .CompactMode => a.config.appearance.compact_mode = !a.config.appearance.compact_mode
+        .ShowBlockDividers => a.config.appearance.show_block_dividers = !a.config.appearance.show_block_dividers
+        .WindowPadding => a.config.appearance.window_padding = (a.config.appearance.window_padding + if part == 1 { 2.0 } else { -2.0 }).max(0.0).min(64.0)
+        .AltScreenPadding => a.config.appearance.alt_screen_padding = (a.config.appearance.alt_screen_padding + if part == 1 { 2.0 } else { -2.0 }).max(0.0).min(64.0)
+        .DimInactivePanes => a.config.appearance.dim_inactive_panes = !a.config.appearance.dim_inactive_panes
+        .FocusPaneOnHover => a.config.appearance.focus_pane_on_hover = !a.config.appearance.focus_pane_on_hover
+        .ShowTabIndicators => a.config.appearance.show_tab_indicators = !a.config.appearance.show_tab_indicators
+        .TabCloseLeft => a.config.appearance.tab_close_left = part == 1
+        .PreserveTabGroupColor => a.config.appearance.preserve_tab_group_color = !a.config.appearance.preserve_tab_group_color
+        .Enabled => {
+            a.config.sidebar.enabled = !a.config.sidebar.enabled
+            if !a.config.sidebar.enabled { a.sidebar_open = false }
+        }
+        .OpenOnStartup => a.config.sidebar.open_on_startup = !a.config.sidebar.open_on_startup
+        .Position => a.config.sidebar.position = if part == 0 { .Left } else { .Right }
+        .Width => a.config.sidebar.width = (a.config.sidebar.width + if part == 1 { 10.0 } else { -10.0 }).max(180.0).min(420.0)
+        .ShowFiles => a.config.sidebar.show_files = !a.config.sidebar.show_files
+        .ShowHiddenFiles => {
+            a.config.sidebar.show_hidden_files = !a.config.sidebar.show_hidden_files
+            a.tree_refresh = true
+        }
+        .DirsFirst => {
+            a.config.sidebar.dirs_first = !a.config.sidebar.dirs_first
+            a.tree_refresh = true
+        }
+        .ShowGitStatus => a.config.sidebar.show_git_status = !a.config.sidebar.show_git_status
+        .ShowWorktrees => {
+            a.config.sidebar.show_worktrees = !a.config.sidebar.show_worktrees
+            if a.config.sidebar.show_worktrees { a.refresh_worktrees_request = true }
+        }
+        .ShowLaunchConfigs => {
+            a.config.sidebar.show_launch_configs = !a.config.sidebar.show_launch_configs
+            if a.config.sidebar.show_launch_configs { a.refresh_launch_configs_request = true }
+        }
+        .ShowBookmarks => a.config.sidebar.show_bookmarks = !a.config.sidebar.show_bookmarks
+        .Visible => a.config.bottom_bar.visible = !a.config.bottom_bar.visible
+        .ShowCwd => a.config.bottom_bar.show_cwd = !a.config.bottom_bar.show_cwd
+        .ShowGitBranch => a.config.bottom_bar.show_git_branch = !a.config.bottom_bar.show_git_branch
+        .ShowGitDirty => a.config.bottom_bar.show_git_dirty = !a.config.bottom_bar.show_git_dirty
+        .ShowShell => a.config.bottom_bar.show_shell = !a.config.bottom_bar.show_shell
+        .ShowUser => a.config.bottom_bar.show_user = !a.config.bottom_bar.show_user
+        .ShowHost => a.config.bottom_bar.show_host = !a.config.bottom_bar.show_host
+        .ShowDate => a.config.bottom_bar.show_date = !a.config.bottom_bar.show_date
+        .ShowClock => a.config.bottom_bar.show_clock = !a.config.bottom_bar.show_clock
+        .Clock12h => a.config.bottom_bar.clock_12h = !a.config.bottom_bar.clock_12h
+        .ShowPaneCount => a.config.bottom_bar.show_pane_count = !a.config.bottom_bar.show_pane_count
+        .Shell => cycle_default_shell(mut a)
+        .StartupDir => a.config.terminal.startup_dir = if part == 0 { .Home } else { .Previous }
+        .NewTabPlacement => a.config.terminal.new_tab_placement = if part == 0 { .End } else { .AfterCurrent }
+        .ScrollbackLines => a.config.terminal.scrollback_lines = next_history_size(a.config.terminal.scrollback_lines, part == 1)
+        .ScrollLines => a.config.terminal.scroll_lines = (a.config.terminal.scroll_lines.to_f32() + if part == 1 { 1.0 } else { -1.0 }).max(1.0).min(20.0).to_u64()
+        .CopyOnSelect => a.config.terminal.copy_on_select = !a.config.terminal.copy_on_select
+        .MiddleClickPaste => a.config.terminal.middle_click_paste = !a.config.terminal.middle_click_paste
+        .SmartSelection => a.config.terminal.smart_selection = !a.config.terminal.smart_selection
+        .MouseReporting => a.config.terminal.mouse_reporting = !a.config.terminal.mouse_reporting
+        .Osc52Mode => a.config.terminal.osc52_mode = if part == 0 { .WriteOnly } else { .Disabled }
+        .ShowLinkTooltip => a.config.terminal.show_link_tooltip = !a.config.terminal.show_link_tooltip
+        .PreserveInputFocusOnBlockSelect => a.config.terminal.preserve_input_focus_on_block_select = !a.config.terminal.preserve_input_focus_on_block_select
+        .AudibleBell => a.config.terminal.audible_bell = !a.config.terminal.audible_bell
+        .Shortcut => return
+        .OpenFile => { a.open_file_request = a.config_path.clone(); return }
+        .Reload => { a.reload_config_request = true; return }
+        .OpenFolder => { a.open_configs_dir_request = true; return }
+        .Logs => { a.open_logs_request = true; return }
+        .ResetAll => { reset_settings(mut a, .Config); return }
+    }
+    sync_settings(mut a)
+}
+
+@derive(Copy)
+priv struct SettingsFrame {
+    sx: f32, nav: f32, cx: f32, cw: f32, sh: f32, width: f32, height: f32, scroll: f32
+}
+
+priv fn settings_frame(a: AppState, count: u64) -> SettingsFrame {
+    let sx = term_x(a)
+    let sw = term_w(a)
+    let nav = if sw < 680.0 { 176.0 } else { 232.0 }
+    let cw = (sw - nav).max(1.0)
+    let sh = (a.height - 34.0 - bottom_bar_h(a)).max(1.0)
+    let width = (cw - 56.0).min(760.0).max(260.0)
+    let height = 88.0 + count.to_f32() * 50.0
+    let scroll = a.settings_scroll.max(0.0).min((height - sh).max(0.0))
+    SettingsFrame { sx, nav, cx: sx + nav, cw, sh, width, height, scroll }
+}
+
+priv fn settings_nav_item(i: u64) -> (SettingsCategory, vein.icons.IconId) {
+    if i == 0 { return (.Appearance, .Layers) }
+    if i == 1 { return (.Sidebar, .LayoutLeft) }
+    if i == 2 { return (.BottomBar, .Terminal) }
+    if i == 3 { return (.Features, .Settings) }
+    if i == 4 { return (.Shortcuts, .Bookmark) }
+    (.Config, .Folder)
+}
+
+priv fn nav_rect(f: SettingsFrame, i: u64) -> PopupRect {
+    PopupRect { x: 9.0, y: 58.0 + i.to_f32() * 38.0, w: f.nav - 18.0, h: 34.0 }
+}
+
+priv fn search_rect(f: SettingsFrame) -> PopupRect {
+    PopupRect { x: 14.0, y: 14.0, w: f.nav - 28.0, h: 30.0 }
+}
+
+priv fn header_rect(f: SettingsFrame) -> PopupRect {
+    PopupRect { x: 28.0 + f.width - 104.0, y: 14.0 - f.scroll, w: 104.0, h: 26.0 }
+}
+
+priv fn settings_hit(a: AppState, origin: f32, r: PopupRect) -> bool {
+    over(a, origin + r.x, 34.0 + r.y, r.w, r.h)
+}
+
+priv fn settings_has_action(a: AppState) -> bool {
+    !a.settings_search.trim().is_empty() || (a.settings_category != .Shortcuts && a.settings_category != .Config)
+}
+
+priv fn setting_parts(control: SettingControl) -> u64 {
+    if control is .Step(_) { return 2 }
+    if control is .Segments { third, .. } { return if third.is_empty() { 2 } else { 3 } }
+    1
+}
+
+priv fn setting_y(f: SettingsFrame, i: u64) -> f32 {
+    72.0 + i.to_f32() * 50.0 - f.scroll
+}
+
+priv fn control_rect(f: SettingsFrame, i: u64, control: SettingControl, part: u64) -> PopupRect {
+    let right = 28.0 + f.width
+    let y = setting_y(f, i) + 12.0
+    if control is .Toggle(_) { return PopupRect { x: right - 40.0, y: y + 2.0, w: 40.0, h: 22.0 } }
+    if control is .Step(_) { return PopupRect { x: right - 124.0 + part.to_f32() * 96.0, y, w: 28.0, h: 26.0 } }
+    if control is .Segments { .. } {
+        let n = setting_parts(control)
+        let width = if n == 3 { 210.0 } else { 184.0 }
+        let w = width / n.to_f32()
+        return PopupRect { x: right - width + part.to_f32() * w, y, w, h: 26.0 }
+    }
+    let w = if control is .Keycap(keys) { (keys.len().to_f32() * 7.0 + 20.0).max(68.0) } else if control is .Action(_) { 104.0 } else { 190.0 }
+    PopupRect { x: right - w, y, w, h: 26.0 }
+}
+
+priv fn draw_setting_button(a: AppState, mut v: ui.View<u8>, key: str, f: SettingsFrame, r: PopupRect, text: str, active: bool, passive: bool = false) {
+    let t = a.theme
+    let hot = !passive && settings_hit(a, f.cx, r)
+    let bg = if active { t.accent } else if hot { t.surface_3 } else { t.surface_2 }
+    let fg = if active { t.gear_active_fg } else { t.text_main }
+    card(mut v, "bg$key", r.x, r.y, r.w, r.h, bg, if active { t.accent } else { t.menu_border }, 6.0)
+    let pad = ((r.w - text.len().to_f32() * 6.4) * 0.5).max(4.0)
+    label(mut v, "txt$key", r.x + pad, r.y + 4.5, r.w - pad - 2.0, text, fg, 12.0, a.ui_semibold_face)
+}
+
+priv fn draw_setting_row(a: AppState, mut v: ui.View<u8>, f: SettingsFrame, i: u64, row: SettingRow) {
+    let y = setting_y(f, i)
+    if y + 50.0 <= 0.0 || y >= f.sh { return }
+    let t = a.theme
+    let r = control_rect(f, i, row.control, 0)
+    let space = r.x - 38.0
+    label(mut v, "title$i", 28.0, y + 6.0, space, row.title, t.text_main, 13.0, a.ui_semibold_face)
+    label(mut v, "detail$i", 28.0, y + 25.0, space, row.detail, t.text_sub, 11.5, a.ui_face)
+    fill(mut v, "line$i", 28.0, y + 49.0, f.width, 1.0, t.menu_sep)
+    match row.control {
+        .Toggle(on) => {
+            fill(mut v, "track$i", r.x, r.y, r.w, r.h, if on { t.accent } else { t.surface_3 }, 11.0)
+            let knob = if on { 21.0 } else { 3.0 }
+            fill(mut v, "knob$i", r.x + knob, r.y + 3.0, 16.0, 16.0, if on { t.gear_active_fg } else { t.text_main }, 8.0)
+        }
+        .Step(value) => {
+            draw_setting_button(a, mut v, "minus$i", f, r, "-", false)
+            let pad = ((68.0 - value.len().to_f32() * 5.8) * 0.5).max(2.0)
+            label(mut v, "value$i", r.x + 28.0 + pad, r.y + 4.5, 68.0, value, t.text_main, 12.0, a.ui_semibold_face)
+            draw_setting_button(a, mut v, "plus$i", f, control_rect(f, i, row.control, 1), "+", false)
+        }
+        .Segments { first, second, third, selected } => {
+            for j in 0..setting_parts(row.control) {
+                let text = if j == 0 { first } else if j == 1 { second } else { third }
+                draw_setting_button(a, mut v, "seg${i}_$j", f, control_rect(f, i, row.control, j), text, selected == j)
+            }
+        }
+        .Action(text) => draw_setting_button(a, mut v, "action$i", f, r, text, false)
+        .Button(text) => draw_setting_button(a, mut v, "button$i", f, r, text, false)
+        .Keycap(keys) => draw_setting_button(a, mut v, "key$i", f, r, keys, false, true)
+    }
+}
+
+priv fn draw_settings_tab(a: AppState, mut v: ui.View<u8>) {
+    let rows = settings_rows(a)
+    let f = settings_frame(a, rows.len())
+    let t = a.theme
+    let searching = !a.settings_search.trim().is_empty()
+    let rail = at(mut v, "settingsRail", f.sx, 34.0, f.nav.min(term_w(a)), f.sh)
+    let nav_clip = v.open_stack("railClip", ui.Box.fill().with_style(v.style(ui.Style { clip_children: true })))
+    fill(mut v, "navBg", 0.0, 0.0, f.nav, f.sh, t.bg)
+    fill(mut v, "navBorder", f.nav - 1.0, 0.0, 1.0, f.sh, t.outline)
+    let box = search_rect(f)
+    let focused = a.settings_search_focused
+    card(mut v, "searchBox", box.x, box.y, box.w, box.h, t.surface_1, if focused { t.accent } else { t.menu_border }, 6.0)
+    let empty = a.settings_search.is_empty()
+    let window = vein.find.find_view_window(a.settings_search, a.settings_search.len(), box.w - 46.0, 7.0)
+    let query = a.settings_search[window.0..a.settings_search.len()]
+    let hint = if empty && !focused { "Search settings..." } else if focused { "${query}|" } else { query }
+    label(mut v, "query", box.x + 9.0, box.y + 6.0, box.w - 35.0, hint, if empty && !focused { t.text_sub } else { t.text_main }, 12.0, a.ui_face)
+    if !empty { label(mut v, "clear", box.x + box.w - 20.0, box.y + 4.0, 18.0, "×", t.text_sub, 15.0, a.ui_face) }
+    for i in 0..6 {
+        let item = settings_nav_item(i)
+        let r = nav_rect(f, i)
+        let active = !searching && a.settings_category == item.0
+        if active || settings_hit(a, f.sx, r) {
+            fill(mut v, "nav$i", r.x, r.y, r.w, r.h, if active { t.accent.with_alpha(0.18) } else { t.surface_2 }, 6.0)
+        }
+        if active { fill(mut v, "indicator", r.x, r.y + 6.0, 3.0, 22.0, t.accent, 1.5) }
+        icon(mut v, "icon$i", r.x + 10.0, r.y + 10.0, 14.0, a.icons.main, item.1)
+        label(mut v, "navTitle$i", r.x + 31.0, r.y + 8.0, r.w - 33.0, settings_title(item.0), t.text_main, 12.0, if active { a.ui_semibold_face } else { a.ui_face })
+    }
+    v.end(move nav_clip)
+    v.end(move rail)
+
+    let pane = at(mut v, "settingsPane", f.cx, 34.0, f.cw, f.sh)
+    let clip = v.open_stack("contentClip", ui.Box.fill().with_style(v.style(ui.Style { clip_children: true })))
+    fill(mut v, "background", 0.0, 0.0, f.cw, f.sh, t.bg)
+    let header = header_rect(f)
+    let title = if searching { "Search Results" } else { settings_title(a.settings_category) }
+    let subtitle = if searching { "${rows.len()} matches across settings and shortcuts" } else { settings_subtitle(a.settings_category) }
+    if header.y + 54.0 > 0.0 {
+        label(mut v, "pageTitle", 28.0, header.y, f.width, title, t.text_main, 18.0, a.ui_semibold_face)
+        label(mut v, "subtitle", 28.0, header.y + 27.0, f.width, subtitle, t.text_sub, 12.0, a.ui_face)
+        if settings_has_action(a) {
+            draw_setting_button(a, mut v, "section", f, header, if searching { "Clear search" } else { "Reset section" }, false)
+        }
+        fill(mut v, "divider", 28.0, header.y + 54.0, f.width, 1.0, t.menu_sep)
+    }
+    for i in 0..rows.len() { draw_setting_row(a, mut v, f, i, rows[i]) }
+    if f.height > f.sh {
+        let thumb = (f.sh * f.sh / f.height).max(24.0).min(f.sh)
+        fill(mut v, "scrollbar", f.cw - 6.0, f.scroll * (f.sh - thumb) / (f.height - f.sh), 3.0, thumb, t.text_sub.with_alpha(0.55), 1.5)
+    }
+    v.end(move clip)
+    v.end(move pane)
+}
+
+priv fn scroll_settings(mut a: AppState, f: SettingsFrame, delta: f32) {
+    a.settings_scroll = (f.scroll + delta).max(0.0).min((f.height - f.sh).max(0.0))
+    a.dirty = true
+}
+
+priv fn settings_tab_pointer(mut a: AppState, ev: ui.engine.HostEvent) -> bool {
+    if ev.kind != ui.engine.EV_SCROLL && ev.kind != ui.engine.EV_DOWN { return false }
+    let rows = settings_rows(a)
+    let f = settings_frame(a, rows.len())
+    if ev.kind == ui.engine.EV_SCROLL {
+        scroll_settings(mut a, f, -ev.b.to_f32() / 16.0)
+        return true
+    }
+    if ui.engine.button_from_mods(ev.mods) != .Left { return false }
+    a.dirty = true
+    let box = search_rect(f)
+    a.settings_search_focused = settings_hit(a, f.sx, box)
+    if a.settings_search_focused {
+        if a.x >= f.sx + box.x + box.w - 28.0 && !a.settings_search.is_empty() {
+            a.settings_search = ""
+            a.settings_scroll = 0.0
+        }
+        return true
+    }
+    for i in 0..6 {
+        if settings_hit(a, f.sx, nav_rect(f, i)) {
+            a.settings_category = settings_nav_item(i).0
+            a.settings_search = ""
+            a.settings_scroll = 0.0
+            return true
+        }
+    }
+    if settings_has_action(a) && settings_hit(a, f.cx, header_rect(f)) {
+        if !a.settings_search.trim().is_empty() { a.settings_search = ""; a.settings_scroll = 0.0 }
+        else { reset_settings(mut a, a.settings_category) }
+        return true
+    }
+    for i in 0..rows.len() {
+        if rows[i].control is .Keycap(_) { continue }
+        for j in 0..setting_parts(rows[i].control) {
+            if settings_hit(a, f.cx, control_rect(f, i, rows[i].control, j)) {
+                change_setting(mut a, rows[i].id, j)
+                return true
+            }
+        }
+    }
+    true
+}
+
+priv fn settings_tab_keyboard(mut a: AppState, ev: ui.engine.HostEvent) -> bool {
+    let mods = ui.terminal.mods_from_host(ev.mods)
+    let key = ui.terminal.key_from_host(ev.a, mods)
+    if a.settings_search_focused {
+        if ev.kind == ui.engine.EV_TEXT && ev.b >= 32 && ev.b != 127 && !mods.ctrl && !mods.alt {
+            a.settings_search.push(std.text.from_scalar(ev.b.to_u32()))
+        } else if ev.kind == ui.engine.EV_KEY && key == .Some(.Backspace) {
+            let n = std.text.grapheme_count(a.settings_search)
+            if n > 0 {
+                let end = vein.find.grapheme_byte_offset(a.settings_search, n - 1)
+                a.settings_search = a.settings_search[0..end].clone()
+            }
+        } else if ev.kind == ui.engine.EV_KEY && key == .Some(.Escape) {
+            a.settings_search_focused = false
+            a.settings_search = ""
+        } else { return true }
+        a.settings_scroll = 0.0
+        a.dirty = true
+        return true
+    }
+    if ev.kind != ui.engine.EV_KEY { return false }
+    let f = settings_frame(a, settings_rows(a).len())
+    if key == .Some(.Up) { scroll_settings(mut a, f, -50.0) }
+    else if key == .Some(.Down) { scroll_settings(mut a, f, 50.0) }
+    else if key == .Some(.PageUp) { scroll_settings(mut a, f, -f.sh) }
+    else if key == .Some(.PageDown) { scroll_settings(mut a, f, f.sh) }
+    else { return false }
+    true
+}
+
+

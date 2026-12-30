@@ -114,3 +114,16 @@ void vein_local_hhmm(uint8_t *out) {
     out[2] = ':';
     out[3] = '0' + st.wMinute / 10; out[4] = '0' + st.wMinute % 10;
 }
+
+void vein_local_ymd(uint8_t *out) {
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    out[0] = '0' + (st.wYear / 1000) % 10;
+    out[1] = '0' + (st.wYear / 100) % 10;
+    out[2] = '0' + (st.wYear / 10) % 10;
+    out[3] = '0' + st.wYear % 10;
+    out[4] = '-';
+    out[5] = '0' + st.wMonth / 10; out[6] = '0' + st.wMonth % 10;
+    out[7] = '-';
+    out[8] = '0' + st.wDay / 10; out[9] = '0' + st.wDay % 10;
+}

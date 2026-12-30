@@ -249,3 +249,92 @@ test "sample launch config preserves edits and ignores malformed files" {
         assert configs[0].cwd == .Some("/tmp") && configs[0].shell == .Some("sh")
     }
 }
+
+test "config minimal legacy settings retain new defaults" {
+    let cfg = parse_toml("[terminal]\ncopy_on_select=true")
+    assert cfg.terminal.copy_on_select
+    assert cfg.appearance.compact_mode == false
+    assert cfg.appearance.show_block_dividers == true
+    assert cfg.appearance.show_tab_indicators == true
+    assert cfg.appearance.tab_close_left == false
+    assert cfg.appearance.preserve_tab_group_color == false
+    assert cfg.sidebar.enabled == true
+    assert cfg.sidebar.open_on_startup == false
+    assert cfg.sidebar.position == .Left
+    assert cfg.sidebar.width == 251.0
+    assert cfg.sidebar.show_files == true
+    assert cfg.sidebar.show_hidden_files == true
+    assert cfg.sidebar.dirs_first == true
+    assert cfg.sidebar.show_git_status == false
+    assert cfg.sidebar.show_worktrees == false
+    assert cfg.sidebar.show_launch_configs == false
+    assert cfg.sidebar.show_bookmarks == false
+    assert cfg.bottom_bar.visible == true
+    assert cfg.bottom_bar.show_cwd == true
+    assert cfg.bottom_bar.show_git_branch == true
+    assert cfg.bottom_bar.show_git_dirty == true
+    assert cfg.bottom_bar.show_shell == false
+    assert cfg.bottom_bar.show_user == false
+    assert cfg.bottom_bar.show_host == false
+    assert cfg.bottom_bar.show_date == false
+    assert cfg.bottom_bar.show_clock == true
+    assert cfg.bottom_bar.clock_12h == false
+    assert cfg.bottom_bar.show_pane_count == false
+    assert cfg.terminal.startup_dir == .Home
+    assert cfg.terminal.custom_startup_dir == ""
+    assert cfg.terminal.new_tab_placement == .End
+    assert cfg.terminal.scroll_lines == 3
+    assert cfg.terminal.middle_click_paste == true
+    assert cfg.terminal.show_link_tooltip == true
+    assert cfg.terminal.preserve_input_focus_on_block_select == false
+    assert cfg.terminal.audible_bell == false
+}
+
+test "config appearance sidebar bottom bar and terminal round trip" {
+    let cfg = VeinConfig {}
+    cfg.appearance.compact_mode = true
+    cfg.appearance.show_block_dividers = false
+    cfg.appearance.show_tab_indicators = false
+    cfg.appearance.tab_close_left = true
+    cfg.appearance.preserve_tab_group_color = true
+    cfg.sidebar.enabled = false
+    cfg.sidebar.open_on_startup = true
+    cfg.sidebar.position = .Right
+    cfg.sidebar.width = 312.5
+    cfg.sidebar.show_files = false
+    cfg.sidebar.show_hidden_files = false
+    cfg.sidebar.dirs_first = false
+    cfg.sidebar.show_git_status = true
+    cfg.sidebar.show_worktrees = true
+    cfg.sidebar.show_launch_configs = true
+    cfg.sidebar.show_bookmarks = true
+    cfg.bottom_bar.visible = false
+    cfg.bottom_bar.show_cwd = false
+    cfg.bottom_bar.show_git_branch = false
+    cfg.bottom_bar.show_git_dirty = false
+    cfg.bottom_bar.show_shell = true
+    cfg.bottom_bar.show_user = true
+    cfg.bottom_bar.show_host = true
+    cfg.bottom_bar.show_date = true
+    cfg.bottom_bar.show_clock = false
+    cfg.bottom_bar.clock_12h = true
+    cfg.bottom_bar.show_pane_count = true
+    cfg.terminal.startup_dir = .Custom
+    cfg.terminal.custom_startup_dir = "D:\\My Files"
+    cfg.terminal.new_tab_placement = .AfterCurrent
+    cfg.terminal.scroll_lines = 12
+    cfg.terminal.middle_click_paste = false
+    cfg.terminal.show_link_tooltip = false
+    cfg.terminal.preserve_input_focus_on_block_select = true
+    cfg.terminal.audible_bell = true
+    assert parse_toml(to_toml(cfg)) == cfg
+    cfg.terminal.startup_dir = .Previous
+    assert parse_toml(to_toml(cfg)) == cfg
+}
+
+test "config sidebar width and terminal scrolling bounds" {
+    let low = parse_toml("[sidebar]\nwidth=100\n[terminal]\nscroll_lines=-2")
+    assert low.sidebar.width == 180.0 && low.terminal.scroll_lines == 1
+    let high = parse_toml("[sidebar]\nwidth=500.5\n[terminal]\nscroll_lines=21")
+    assert high.sidebar.width == 420.0 && high.terminal.scroll_lines == 20
+}

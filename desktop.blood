@@ -1,12 +1,12 @@
 namespace vein.app
 
 priv fn desired_cursor(a: AppState) -> ui.PointerCursor {
-    if !(a.popup is .None) { return .Default }
+    if !(a.popup is .None) || vein.layout.active_is_settings(a.layout) || in_sidebar(a) || a.y >= a.height-bottom_bar_h(a) { return .Default }
     let div: Option<vein.layout.SplitDivider> = if a.dragging_split is .Some(d) { .Some(d) } else { a.hovered_divider }
     if div is .Some(d) {
         return if d.dir == .Horizontal { .ResizeEW } else { .ResizeNS }
     }
-    if a.y < 34.0 || a.x < term_x(a) || a.y >= a.height-34.0 { return .Default }
+    if a.y < 34.0 { return .Default }
     let i = index(a, active(a))
     if i < a.sessions.len() && (a.sessions[i].pane.hover is .Some(_) || a.sessions[i].custom_hover is .Some(_)) { return .Pointer }
     .Text
@@ -106,10 +106,10 @@ priv fn update(mut a: AppState,now: u64) needs { pty.PtySys, std.os.Libc } {
         a.sessions[i].ascent_ratio = a.ascent_ratio
         a.sessions[i].descent_ratio = a.descent_ratio
         let pad = if a.sessions[i].pane.term.is_alt_screen() { a.config.appearance.alt_screen_padding } else { a.config.appearance.window_padding }
-        let changed = ratios_changed || a.sessions[i].pane.font_size_pt != a.font_size || a.sessions[i].pane.metrics.pad_x != pad
+        let changed = a.sessions[i].pane.metrics.cell_h != a.font_size*a.config.appearance.line_height_ratio || ratios_changed || a.sessions[i].pane.font_size_pt != a.font_size || a.sessions[i].pane.metrics.pad_x != pad
         if changed { vein.session.metrics(mut a.sessions[i],a.config.appearance,a.font_size) }
-        let pw = r.w - if r.x+r.w < a.width { 1.0 } else { 0.0 }
-        let ph = r.h - if r.y+r.h < a.height-34.0 { 1.0 } else { 0.0 }
+        let pw = r.w - if r.x+r.w < term_x(a)+term_w(a) { 1.0 } else { 0.0 }
+        let ph = r.h - if r.y+r.h < a.height-bottom_bar_h(a) { 1.0 } else { 0.0 }
         let offset = strip(visible.len())
         let height = if ph > offset { ph-offset } else { 1.0 }
         if changed || a.sessions[i].width != pw || a.sessions[i].height != height {
@@ -178,6 +178,11 @@ priv fn load_chrome(mut a: AppState,mut win: ui.Window) needs { ui.WindowHost } 
     reload_chrome_icons(mut a, mut win)
 }
 
+priv fn measure_chip(mut win: ui.Window,text: str,size: f32,face: u8,space: f32) -> f32 needs { ui.WindowHost } {
+    if space < 32.0 { return 0.0 }
+    (win.measure_text(text,size,face,"")+size+14.0).min(space)
+}
+
 priv fn measure_chrome(mut a: AppState,mut win: ui.Window) needs { ui.WindowHost } {
     let p = tab_strip(a)
     let overflow = p.first > 0 || p.end < a.layout.tabs.len()
@@ -186,33 +191,44 @@ priv fn measure_chrome(mut a: AppState,mut win: ui.Window) needs { ui.WindowHost
         a.title_widths.push(if i < p.first { 0.0 } else { win.measure_text(tab_display_title(a,i,overflow),TAB_FONT_SIZE,a.ui_face,"") })
     }
     let size = (a.font_size-1.0).max(10.0)
-    let space = (a.width-term_x(a)-24.0).max(0.0)
-    a.clock_width = (win.measure_text(a.clock_text,size,a.ui_semibold_face,"")+size+14.0).min(space)
-    let left = (space-a.clock_width-8.0).max(0.0)
-    a.cwd_width = (win.measure_text(folder_name(a),size,a.ui_semibold_face,"")+size+14.0).min(left)
-    a.git_width = 0.0
-    if a.git_info is .Some(info) && left-a.cwd_width >= 52.0 {
-        a.git_width = (win.measure_text(vein.git.label(info),size,a.ui_semibold_face,"")+size+14.0).min(left-a.cwd_width-8.0)
-    }
+    let bar = a.config.bottom_bar
+    let space = if bar.visible { (term_w(a)-24.0).max(0.0) } else { 0.0 }
+    a.clock_width = if bar.show_clock { measure_chip(mut win,clock_display_text(a),size,a.ui_semibold_face,space) } else { 0.0 }
+    space -= chip_advance(a.clock_width)
+    a.date_chip_width = if bar.show_date && !a.date_text.is_empty() { measure_chip(mut win,a.date_text,size,a.ui_semibold_face,space) } else { 0.0 }
+    space -= chip_advance(a.date_chip_width)
+    a.pane_chip_width = if bar.show_pane_count { measure_chip(mut win,pane_info_text(a),size,a.ui_semibold_face,space) } else { 0.0 }
+    space -= chip_advance(a.pane_chip_width)
+    a.cwd_width = if bar.show_cwd { measure_chip(mut win,folder_name(a),size,a.ui_semibold_face,space) } else { 0.0 }
+    space -= chip_advance(a.cwd_width)
+    a.git_width = if bar.show_git_branch && a.git_info is .Some(info) { measure_chip(mut win,vein.git.label_with_dirty(info,bar.show_git_dirty),size,a.ui_semibold_face,space) } else { 0.0 }
+    space -= chip_advance(a.git_width)
+    a.shell_chip_width = if bar.show_shell { measure_chip(mut win,shell_chip(a).1,size,a.ui_semibold_face,space) } else { 0.0 }
+    space -= chip_advance(a.shell_chip_width)
+    a.user_chip_width = if bar.show_user && !a.username_text.is_empty() { measure_chip(mut win,a.username_text,size,a.ui_semibold_face,space) } else { 0.0 }
+    space -= chip_advance(a.user_chip_width)
+    a.host_chip_width = if bar.show_host && !a.hostname_text.is_empty() { measure_chip(mut win,a.hostname_text,size,a.ui_semibold_face,space) } else { 0.0 }
 }
 
 priv fn update_tree(mut a: AppState,cwd: str) needs { std.sys.Fs, pty.PtySys, std.os.Libc } {
-    if !a.sidebar_open { return }
-    if a.tree.entries.is_empty() { a.tree = vein.sidebar.FileTree.open(cwd) }
+    if sidebar_w(a) <= 0.0 || !a.config.sidebar.show_files { return }
+    let opts = vein.sidebar.TreeOptions { show_hidden: a.config.sidebar.show_hidden_files, dirs_first: a.config.sidebar.dirs_first }
+    if a.tree.entries.is_empty() { a.tree = vein.sidebar.FileTree.open(cwd, opts) }
     if a.tree_parent {
-        if a.tree.parent_dir() is .Some(parent) { a.tree = vein.sidebar.FileTree.open(parent) }
+        if a.tree.parent_dir() is .Some(parent) { a.tree = vein.sidebar.FileTree.open(parent, opts) }
         a.tree_parent = false
     }
     if a.tree_refresh {
-        a.tree = vein.sidebar.FileTree.open(a.tree.root().unwrap_or(cwd.clone()))
+        a.tree = vein.sidebar.FileTree.open(a.tree.root().unwrap_or(cwd.clone()), opts)
         a.tree_refresh = false
     }
     if a.tree_click is .Some(row) {
         if a.tree.click(row) is .Some(path) {
             let i = index(a,active(a))
-            vein.session.write_paste(mut a.sessions[i],vein.sidebar.format_paste_path(path))
+            if vein.layout.active_is_settings(a.layout) { a.open_file_request = .Some(path) }
+            else if i < a.sessions.len() { vein.session.write_paste(mut a.sessions[i],vein.sidebar.format_paste_path(path)) }
         }
-        a.tree.scroll_by(0.0,(a.height-SIDEBAR_LIST_Y-SIDEBAR_BOTTOM_PAD).max(0.0),SIDEBAR_ROW_H)
+        a.tree.scroll_by(0.0,(a.height-files_list_y(a)-SIDEBAR_BOTTOM_PAD).max(0.0),SIDEBAR_ROW_H)
         a.tree_click = .None
     }
 }
@@ -223,28 +239,16 @@ priv fn local_time() -> str needs { vein.winchrome.Native } {
     std.text.from_utf8_slice(bytes) ?? "00:00"
 }
 
-pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Option<str>,start: u64,options: RunOptions) -> u8
-    needs { vein.winchrome.Native, std.sys.FsSys, std.sys.Threads, std.sys.Process, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
-    let win = ui.Window.open(cfg.window.width,cfg.window.height,"Vein",if cli.theme.unwrap_or(cfg.appearance.theme) == .Dark { .Dark } else { .Light },.Standard {})
-    if !win.is_open() { std.sys.Stdio.eprintln("Unable to open Vein"); return 1u8 }
-    if !vein.winchrome.Native.attach() { win.close(); return 1u8 }
-    let a = new(cfg,cli,true,start)
-    if a.home_dir.is_empty() { a.home_dir = vein.config.default_home_dir().replace("\\","/") }
-    if a.sessions[0].cwd.is_empty() { a.sessions[0].cwd = a.home_dir.clone() }
-    a.sessions[0].cwd = a.sessions[0].cwd.replace("\\","/")
-    a.sessions[0].blocks.cwd = a.sessions[0].cwd.clone()
-    a.shells = vein.shells.detect_installed_shells()
-    if vein.config.launch_configs_dir() is .Some(dir) {
-        a.launch_configs = vein.config.load_launch_configs_in(dir)
-    }
-    load_chrome(mut a,mut win)
-    let last_clock = 0u64
-    let git_dir = ""
-    let git_job = Vec.new_linear<std.sys.Thread<(str,Option<vein.git.GitInfo>)>>()
-    let next_git = 0u64
-    a.config_path = config_path.clone()
-    // DirectWrite reserves built-in slots, so bind the terminal to user faces.
-    for family in [font_family(cfg.appearance.font_name),"JetBrainsMono NFM","JetBrainsMono NF",
+priv fn local_date() -> str needs { vein.winchrome.Native } {
+    let bytes = [0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8,0u8]
+    vein.winchrome.Native.local_ymd(mut bytes)
+    std.text.from_utf8_slice(bytes) ?? ""
+}
+
+priv fn load_terminal_font(mut a: AppState,mut win: ui.Window) needs { ui.WindowHost } {
+    a.font_reload_request = false
+    a.dirty = true
+    for family in [font_family(a.config.appearance.font_name),"JetBrainsMono NFM","JetBrainsMono NF",
                    "FiraCode Nerd Font Mono","Cascadia Mono","Consolas"] {
         if win.font(ui.FACE_USER,family,0u8) {
             a.mono_face = ui.FACE_USER
@@ -268,6 +272,30 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
             break
         }
     }
+}
+
+pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Option<str>,start: u64,options: RunOptions) -> u8
+    needs { vein.winchrome.Native, std.sys.FsSys, std.sys.Threads, std.sys.Process, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let win = ui.Window.open(cfg.window.width,cfg.window.height,"Vein",if cli.theme.unwrap_or(cfg.appearance.theme) == .Dark { .Dark } else { .Light },.Standard {})
+    if !win.is_open() { std.sys.Stdio.eprintln("Unable to open Vein"); return 1u8 }
+    if !vein.winchrome.Native.attach() { win.close(); return 1u8 }
+    let a = new(cfg,cli,true,start)
+    if a.home_dir.is_empty() { a.home_dir = vein.config.default_home_dir().replace("\\","/") }
+    if a.sessions[0].cwd.is_empty() { a.sessions[0].cwd = a.home_dir.clone() }
+    a.sessions[0].cwd = a.sessions[0].cwd.replace("\\","/")
+    a.sessions[0].blocks.cwd = a.sessions[0].cwd.clone()
+    a.shells = vein.shells.detect_installed_shells()
+    if vein.config.launch_configs_dir() is .Some(dir) {
+        a.launch_configs = vein.config.load_launch_configs_in(dir)
+    }
+    load_chrome(mut a,mut win)
+    let last_clock = 0u64
+    let git_dir = ""
+    let git_job = Vec.new_linear<std.sys.Thread<(str,Option<vein.git.GitInfo>)>>()
+    let next_git = 0u64
+    a.config_path = config_path.clone()
+    // DirectWrite reserves built-in slots, so bind the terminal to user faces.
+    load_terminal_font(mut a,mut win)
     if cli.position is .Some(pos) { let _ = win.set_panel_origin(pos.0,pos.1) }
     let scene = ui.Scene.new<u8>(a.width,a.height)
     let events = std.buf.filled<ui.engine.HostEvent>(256,ui.engine.HostEvent {kind:0,mods:0,a:0,b:0,t_ns:0})
@@ -298,15 +326,17 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
         }
         if done || a.layout.tabs.is_empty() { break }
         let now = ui.WindowHost.now_ns()
-        update(mut a,now)
-        let cwd = a.sessions[index(a,active(a))].cwd.clone()
+        let cwd = current_dir(a)
         if first || now-last_clock >= 1000000000u64 {
             let clock = local_time()
+            let date = local_date()
+            if date != a.date_text { a.date_text = date; a.dirty = true }
             if clock != a.clock_text { a.clock_text = clock; a.dirty = true }
             last_clock = now
         }
         if git_dir != cwd {
             git_dir = cwd.clone()
+            if a.config.sidebar.show_worktrees { a.refresh_worktrees_request = true }
             a.git_info = .None
             if vein.git.fast_git_branch(cwd) is .Some((root,branch)) {
                 a.git_info = .Some(vein.git.GitInfo { repo_root: root,branch })
@@ -408,6 +438,10 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
                     apply_theme_live(mut a, next_theme)
                 }
                 apply_all_sessions_config(mut a)
+                a.font_reload_request = true
+                a.tree_refresh = true
+                if !a.config.sidebar.enabled { a.sidebar_open = false }
+                if a.config.sidebar.show_worktrees { a.refresh_worktrees_request = true }
                 a.config_dirty = false
                 a.toast = "Configuration reloaded"
                 a.toast_until = now + 2000000000u64
@@ -436,6 +470,8 @@ pub fn run(cfg: vein.config.VeinConfig,cli: vein.config.CliArgs,config_path: Opt
             }
             a.dirty = true
         }
+        if a.font_reload_request { load_terminal_font(mut a,mut win) }
+        update(mut a,now)
         update_tree(mut a,cwd)
         let maxed = vein.winchrome.Native.maximized()
         if maxed != a.window_maximized { a.window_maximized = maxed; a.dirty = true }

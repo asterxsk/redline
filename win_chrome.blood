@@ -9,5 +9,6 @@ pub extern service Native {
     fn maximized() -> bool = "vein_win_is_maximized"
     fn close() = "vein_win_close"
     fn local_hhmm(@ptr mut out: [u8]) = "vein_local_hhmm"
+    fn local_ymd(@ptr mut out: [u8]) = "vein_local_ymd"
 }
 

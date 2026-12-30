@@ -9,6 +9,15 @@ pub enum CursorKind { Block, Beam, Underline }
 @derive(Copy, Eq, Show)
 pub enum Osc52Mode { Disabled, WriteOnly }
 
+@derive(Copy, Eq, Show)
+pub enum SidebarPosition { Left, Right }
+
+@derive(Copy, Eq, Show)
+pub enum StartupDirMode { Home, Previous, Custom }
+
+@derive(Copy, Eq, Show)
+pub enum NewTabPlacement { End, AfterCurrent }
+
 @derive(Eq, Show)
 pub struct AppearanceConfig {
     theme: ThemeKind = .Dark,
@@ -21,6 +30,11 @@ pub struct AppearanceConfig {
     focus_pane_on_hover: bool = true,
     window_padding: f32 = 8.0,
     alt_screen_padding: f32 = 10.0,
+    compact_mode: bool = false,
+    show_block_dividers: bool = true,
+    show_tab_indicators: bool = true,
+    tab_close_left: bool = false,
+    preserve_tab_group_color: bool = false,
 }
 
 @derive(Copy, Eq, Show)
@@ -37,6 +51,44 @@ pub struct TerminalConfig {
     copy_on_select: bool = false,
     mouse_reporting: bool = true,
     smart_selection: bool = true,
+    startup_dir: StartupDirMode = .Home,
+    custom_startup_dir: str = "",
+    new_tab_placement: NewTabPlacement = .End,
+    scroll_lines: u64 = 3,
+    middle_click_paste: bool = true,
+    show_link_tooltip: bool = true,
+    preserve_input_focus_on_block_select: bool = false,
+    audible_bell: bool = false,
+}
+
+@derive(Copy, Eq, Show)
+pub struct SidebarConfig {
+    enabled: bool = true,
+    open_on_startup: bool = false,
+    position: SidebarPosition = .Left,
+    width: f32 = 251.0,
+    show_files: bool = true,
+    show_hidden_files: bool = true,
+    dirs_first: bool = true,
+    show_git_status: bool = false,
+    show_worktrees: bool = false,
+    show_launch_configs: bool = false,
+    show_bookmarks: bool = false,
+}
+
+@derive(Copy, Eq, Show)
+pub struct BottomBarConfig {
+    visible: bool = true,
+    show_cwd: bool = true,
+    show_git_branch: bool = true,
+    show_git_dirty: bool = true,
+    show_shell: bool = false,
+    show_user: bool = false,
+    show_host: bool = false,
+    show_date: bool = false,
+    show_clock: bool = true,
+    clock_12h: bool = false,
+    show_pane_count: bool = false,
 }
 
 @derive(Eq, Show)
@@ -44,6 +96,8 @@ pub struct VeinConfig {
     appearance: AppearanceConfig = AppearanceConfig {},
     window: WindowConfig = WindowConfig {},
     terminal: TerminalConfig = TerminalConfig {},
+    sidebar: SidebarConfig = SidebarConfig {},
+    bottom_bar: BottomBarConfig = BottomBarConfig {},
 }
 
 priv fn clamp_f32(value: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
@@ -84,6 +138,39 @@ pub fn parse_toml(text: str) -> VeinConfig {
         if t.get_bool("focus_pane_on_hover") is .Some(value) { cfg.appearance.focus_pane_on_hover = value }
         cfg.appearance.window_padding = clamp_f32(number(t, "window_padding", cfg.appearance.window_padding), 0.0, 64.0, 8.0)
         cfg.appearance.alt_screen_padding = clamp_f32(number(t, "alt_screen_padding", cfg.appearance.alt_screen_padding), 0.0, 64.0, 10.0)
+        if t.get_bool("compact_mode") is .Some(value) { cfg.appearance.compact_mode = value }
+        if t.get_bool("show_block_dividers") is .Some(value) { cfg.appearance.show_block_dividers = value }
+        if t.get_bool("show_tab_indicators") is .Some(value) { cfg.appearance.show_tab_indicators = value }
+        if t.get_bool("tab_close_left") is .Some(value) { cfg.appearance.tab_close_left = value }
+        if t.get_bool("preserve_tab_group_color") is .Some(value) { cfg.appearance.preserve_tab_group_color = value }
+    }
+    if root.get_table("sidebar") is .Some(t) {
+        if t.get_bool("enabled") is .Some(value) { cfg.sidebar.enabled = value }
+        if t.get_bool("open_on_startup") is .Some(value) { cfg.sidebar.open_on_startup = value }
+        if t.get_str("position") is .Some(value) {
+            if value == "right" { cfg.sidebar.position = .Right }
+        }
+        cfg.sidebar.width = clamp_f32(number(t, "width", cfg.sidebar.width), 180.0, 420.0, cfg.sidebar.width)
+        if t.get_bool("show_files") is .Some(value) { cfg.sidebar.show_files = value }
+        if t.get_bool("show_hidden_files") is .Some(value) { cfg.sidebar.show_hidden_files = value }
+        if t.get_bool("dirs_first") is .Some(value) { cfg.sidebar.dirs_first = value }
+        if t.get_bool("show_git_status") is .Some(value) { cfg.sidebar.show_git_status = value }
+        if t.get_bool("show_worktrees") is .Some(value) { cfg.sidebar.show_worktrees = value }
+        if t.get_bool("show_launch_configs") is .Some(value) { cfg.sidebar.show_launch_configs = value }
+        if t.get_bool("show_bookmarks") is .Some(value) { cfg.sidebar.show_bookmarks = value }
+    }
+    if root.get_table("bottom_bar") is .Some(t) {
+        if t.get_bool("visible") is .Some(value) { cfg.bottom_bar.visible = value }
+        if t.get_bool("show_cwd") is .Some(value) { cfg.bottom_bar.show_cwd = value }
+        if t.get_bool("show_git_branch") is .Some(value) { cfg.bottom_bar.show_git_branch = value }
+        if t.get_bool("show_git_dirty") is .Some(value) { cfg.bottom_bar.show_git_dirty = value }
+        if t.get_bool("show_shell") is .Some(value) { cfg.bottom_bar.show_shell = value }
+        if t.get_bool("show_user") is .Some(value) { cfg.bottom_bar.show_user = value }
+        if t.get_bool("show_host") is .Some(value) { cfg.bottom_bar.show_host = value }
+        if t.get_bool("show_date") is .Some(value) { cfg.bottom_bar.show_date = value }
+        if t.get_bool("show_clock") is .Some(value) { cfg.bottom_bar.show_clock = value }
+        if t.get_bool("clock_12h") is .Some(value) { cfg.bottom_bar.clock_12h = value }
+        if t.get_bool("show_pane_count") is .Some(value) { cfg.bottom_bar.show_pane_count = value }
     }
     if root.get_table("window") is .Some(t) {
         cfg.window.width = clamp_f32(number(t, "width", cfg.window.width), 320.0, 7680.0, 1280.0)
@@ -103,6 +190,21 @@ pub fn parse_toml(text: str) -> VeinConfig {
         if t.get_bool("copy_on_select") is .Some(value) { cfg.terminal.copy_on_select = value }
         if t.get_bool("mouse_reporting") is .Some(value) { cfg.terminal.mouse_reporting = value }
         if t.get_bool("smart_selection") is .Some(value) { cfg.terminal.smart_selection = value }
+        if t.get_str("startup_dir") is .Some(value) {
+            if value == "previous" { cfg.terminal.startup_dir = .Previous }
+            if value == "custom" { cfg.terminal.startup_dir = .Custom }
+        }
+        if t.get_str("custom_startup_dir") is .Some(value) { cfg.terminal.custom_startup_dir = value }
+        if t.get_str("new_tab_placement") is .Some(value) {
+            if value == "after_current" { cfg.terminal.new_tab_placement = .AfterCurrent }
+        }
+        if t.get_int("scroll_lines") is .Some(n) {
+            cfg.terminal.scroll_lines = if n < 1 { 1 } else if n > 20 { 20 } else { n.to_u64() }
+        }
+        if t.get_bool("middle_click_paste") is .Some(value) { cfg.terminal.middle_click_paste = value }
+        if t.get_bool("show_link_tooltip") is .Some(value) { cfg.terminal.show_link_tooltip = value }
+        if t.get_bool("preserve_input_focus_on_block_select") is .Some(value) { cfg.terminal.preserve_input_focus_on_block_select = value }
+        if t.get_bool("audible_bell") is .Some(value) { cfg.terminal.audible_bell = value }
     }
     cfg
 }
@@ -122,6 +224,36 @@ pub fn to_toml(cfg: VeinConfig) -> str {
     out.push("focus_pane_on_hover = ${cfg.appearance.focus_pane_on_hover}\n")
     out.push("window_padding = ${cfg.appearance.window_padding}\n")
     out.push("alt_screen_padding = ${cfg.appearance.alt_screen_padding}\n")
+    out.push("compact_mode = ${cfg.appearance.compact_mode}\n")
+    out.push("show_block_dividers = ${cfg.appearance.show_block_dividers}\n")
+    out.push("show_tab_indicators = ${cfg.appearance.show_tab_indicators}\n")
+    out.push("tab_close_left = ${cfg.appearance.tab_close_left}\n")
+    out.push("preserve_tab_group_color = ${cfg.appearance.preserve_tab_group_color}\n")
+    out.push("\n[sidebar]\n")
+    out.push("enabled = ${cfg.sidebar.enabled}\n")
+    out.push("open_on_startup = ${cfg.sidebar.open_on_startup}\n")
+    let position = match cfg.sidebar.position { .Left => "left", .Right => "right" }
+    out.push("position = ${toml.format_toml_string(position)}\n")
+    out.push("width = ${cfg.sidebar.width}\n")
+    out.push("show_files = ${cfg.sidebar.show_files}\n")
+    out.push("show_hidden_files = ${cfg.sidebar.show_hidden_files}\n")
+    out.push("dirs_first = ${cfg.sidebar.dirs_first}\n")
+    out.push("show_git_status = ${cfg.sidebar.show_git_status}\n")
+    out.push("show_worktrees = ${cfg.sidebar.show_worktrees}\n")
+    out.push("show_launch_configs = ${cfg.sidebar.show_launch_configs}\n")
+    out.push("show_bookmarks = ${cfg.sidebar.show_bookmarks}\n")
+    out.push("\n[bottom_bar]\n")
+    out.push("visible = ${cfg.bottom_bar.visible}\n")
+    out.push("show_cwd = ${cfg.bottom_bar.show_cwd}\n")
+    out.push("show_git_branch = ${cfg.bottom_bar.show_git_branch}\n")
+    out.push("show_git_dirty = ${cfg.bottom_bar.show_git_dirty}\n")
+    out.push("show_shell = ${cfg.bottom_bar.show_shell}\n")
+    out.push("show_user = ${cfg.bottom_bar.show_user}\n")
+    out.push("show_host = ${cfg.bottom_bar.show_host}\n")
+    out.push("show_date = ${cfg.bottom_bar.show_date}\n")
+    out.push("show_clock = ${cfg.bottom_bar.show_clock}\n")
+    out.push("clock_12h = ${cfg.bottom_bar.clock_12h}\n")
+    out.push("show_pane_count = ${cfg.bottom_bar.show_pane_count}\n")
     out.push("\n[window]\n")
     out.push("width = ${cfg.window.width}\n")
     out.push("height = ${cfg.window.height}\n")
@@ -133,7 +265,32 @@ pub fn to_toml(cfg: VeinConfig) -> str {
     out.push("copy_on_select = ${cfg.terminal.copy_on_select}\n")
     out.push("mouse_reporting = ${cfg.terminal.mouse_reporting}\n")
     out.push("smart_selection = ${cfg.terminal.smart_selection}\n")
+    let startup_dir = match cfg.terminal.startup_dir { .Home => "home", .Previous => "previous", .Custom => "custom" }
+    out.push("startup_dir = ${toml.format_toml_string(startup_dir)}\n")
+    out.push("custom_startup_dir = ${toml.format_toml_string(cfg.terminal.custom_startup_dir)}\n")
+    let new_tab_placement = match cfg.terminal.new_tab_placement { .End => "end", .AfterCurrent => "after_current" }
+    out.push("new_tab_placement = ${toml.format_toml_string(new_tab_placement)}\n")
+    out.push("scroll_lines = ${cfg.terminal.scroll_lines}\n")
+    out.push("middle_click_paste = ${cfg.terminal.middle_click_paste}\n")
+    out.push("show_link_tooltip = ${cfg.terminal.show_link_tooltip}\n")
+    out.push("preserve_input_focus_on_block_select = ${cfg.terminal.preserve_input_focus_on_block_select}\n")
+    out.push("audible_bell = ${cfg.terminal.audible_bell}\n")
     out
+}
+
+priv fn env_value(primary: str, fallback: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var(primary) is .Some(value) {
+        if value != "" { return value }
+    }
+    std.sys.Env.var(fallback) ?? ""
+}
+
+pub fn env_username() -> str needs { std.sys.Env } {
+    env_value("USERNAME", "USER")
+}
+
+pub fn env_hostname() -> str needs { std.sys.Env } {
+    env_value("COMPUTERNAME", "HOSTNAME")
 }
 
 pub fn default_config_path() -> Option<str> needs { std.sys.Env } {
