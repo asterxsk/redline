@@ -4,6 +4,14 @@ A fast, focused, native desktop terminal emulator written in the [Blood](https:/
 
 Redline implements concrete terminal features only — tabs, recursive split panes, synchronized input, command blocks, pane- and block-scoped Find, smart and rectangular selection, clickable links, and modern VT/xterm + ConPTY emulation — with zero cloud accounts, AI sidebars, telemetry, or non-terminal bloat.
 
+## Demo
+
+Watch [demo/redline-demo.mp4](demo/redline-demo.mp4) (`1920×1080 @ 60 fps`, rendered natively in Blood with [bloodmotion](https://github.com/bikinmotion/bloodmotion)):
+
+```sh
+bloodmotion render demo/ -o demo/redline-demo.mp4 --fps 60 --quality high
+```
+
 ## Features
 
 - **Native Performance & Custom Chrome:** Built in Blood `0.0.26` with Direct3D 12 + DirectWrite rendering, native Windows ConPTY (`pwsh`, `powershell.exe`, Git Bash, `cmd.exe`, WSL), default home directory (`~`) startup, frameless Windows 11 chrome with custom Segoe Fluent window controls, and zero console window flash (`SUBSYSTEM:WINDOWS`).
