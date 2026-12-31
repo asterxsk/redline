@@ -2,7 +2,8 @@ namespace redline.app
 
 priv fn tab_bar_interactive(a: AppState) -> bool {
     if a.y < 0.0 || a.y >= 34.0 { return false }
-    if a.x >= a.width - 138.0 { return true }
+    let wc = win_controls_w()
+    if wc > 0.0 && a.x >= a.width - wc { return true }
     let gx = settings_gear_x(a)
     if gx >= 56.0 && over(a, gx - 1.0, 5.0, 24.0, 24.0) { return true }
     if a.config.sidebar.enabled && over(a, 20.0, 5.0, 24.0, 24.0) { return true }
@@ -424,10 +425,26 @@ priv fn load_shortcut_widths(mut a: AppState, mut win: ui.Window) needs { ui.Win
 }
 
 priv fn load_chrome_fonts(mut a: AppState, mut win: ui.Window) needs { ui.WindowHost } {
-    if win.font(ui.FACE_USER+4u8,"Segoe UI",0u8) { a.ui_face = ui.FACE_USER+4u8 }
-    a.ui_semibold_face = if win.font(ui.FACE_USER+5u8,"Segoe UI",2u8) { ui.FACE_USER+5u8 } else { a.ui_face }
-    if win.font(ui.FACE_USER+6u8,"Segoe Fluent Icons",0u8) || win.font(ui.FACE_USER+6u8,"Segoe MDL2 Assets",0u8) {
-        a.symbol_face = ui.FACE_USER+6u8
+    let os = std.os.target_os()
+    if os == 2u8 {
+        if win.font(ui.FACE_USER+4u8,"Segoe UI",0u8) { a.ui_face = ui.FACE_USER+4u8 }
+        a.ui_semibold_face = if win.font(ui.FACE_USER+5u8,"Segoe UI",2u8) { ui.FACE_USER+5u8 } else { a.ui_face }
+        if win.font(ui.FACE_USER+6u8,"Segoe Fluent Icons",0u8) || win.font(ui.FACE_USER+6u8,"Segoe MDL2 Assets",0u8) {
+            a.symbol_face = ui.FACE_USER+6u8
+        }
+        return
+    }
+    let families: Vec<str> = if os == 1u8 {
+        ["SF Pro Text", "Helvetica Neue"]
+    } else {
+        ["Inter", "Ubuntu", "Cantarell", "Noto Sans", "DejaVu Sans"]
+    }
+    for fam in families {
+        if win.font(ui.FACE_USER+4u8, fam, 0u8) {
+            a.ui_face = ui.FACE_USER+4u8
+            a.ui_semibold_face = if win.font(ui.FACE_USER+5u8, fam, 2u8) { ui.FACE_USER+5u8 } else { a.ui_face }
+            break
+        }
     }
 }
 
@@ -528,8 +545,18 @@ priv fn load_terminal_font_fast(mut a: AppState, mut win: ui.Window) needs { ui.
     a.deferred_fonts_loaded = false
     a.term_font_family = ""
     a.dirty = true
-    for family in [font_family(a.config.appearance.font_name),"JetBrainsMono NFM","JetBrainsMono NF",
-                   "FiraCode Nerd Font Mono","Cascadia Mono","Consolas"] {
+    let os = std.os.target_os()
+    let candidates: Vec<str> = if os == 2u8 {
+        [font_family(a.config.appearance.font_name),"JetBrainsMono NFM","JetBrainsMono NF",
+         "FiraCode Nerd Font Mono","Cascadia Mono","Consolas"]
+    } else if os == 1u8 {
+        [font_family(a.config.appearance.font_name),"JetBrainsMono NFM","JetBrainsMono NF",
+         "SF Mono","Menlo","Monaco"]
+    } else {
+        [font_family(a.config.appearance.font_name),"JetBrainsMono NFM","JetBrainsMono NF",
+         "FiraCode Nerd Font Mono","DejaVu Sans Mono","Liberation Mono","Ubuntu Mono"]
+    }
+    for family in candidates {
         if win.font(ui.FACE_USER,family,0u8) {
             a.mono_face = ui.FACE_USER
             a.bold_face = a.mono_face
@@ -713,6 +740,8 @@ pub fn run(cfg: redline.config.RedlineConfig,cli: redline.config.CliArgs,config_
     let last_clock = 0u64
     let git_job = Vec.new_linear<std.sys.Thread<(str,Option<redline.git.GitInfo>)>>()
     let wt_job = Vec.new_linear<std.sys.Thread<(str,Vec<redline.git.WorktreeEntry>)>>()
+    let update_check_job = Vec.new_linear<std.sys.Thread<redline.updater.CheckResult>>()
+    let update_install_job = Vec.new_linear<std.sys.Thread<redline.updater.InstallResult>>()
     let next_git = 0u64
     let scene = ui.Scene.new<u8>(a.width,a.height)
     let events = std.buf.filled<ui.engine.HostEvent>(256,ui.engine.HostEvent {kind:0,mods:0,a:0,b:0,t_ns:0})
@@ -801,6 +830,94 @@ pub fn run(cfg: redline.config.RedlineConfig,cli: redline.config.CliArgs,config_
                 let result = std.sys.Thread.join(move finished)
                 if result.0 == git_dir { a.worktrees = result.1; a.dirty = true }
             } catch { std.NotFound { .. } => std.sys.Stdio.eprintln("Worktree worker unavailable") }
+        }
+        if !update_check_job.is_empty() && update_check_job[0].is_finished() {
+            try {
+                let finished = update_check_job.pop_linear()?
+                let result = std.sys.Thread.join(move finished)
+                match result {
+                    .UpToDate { current } => {
+                        a.update_status = .UpToDate
+                        a.toast = "Redline v$current is up to date"
+                        a.toast_until = now + 2600000000u64
+                    }
+                    .UpdateAvailable { info } => {
+                        let ver = info.version.clone()
+                        a.update_status = .Available { info }
+                        a.toast = "Redline v$ver available — click Update now"
+                        a.toast_until = now + 4000000000u64
+                    }
+                    .Failed { message } => {
+                        a.update_status = .Error { message: message.clone() }
+                        a.toast = message
+                        a.toast_until = now + 3000000000u64
+                    }
+                }
+                a.dirty = true
+            } catch { std.NotFound { .. } => std.sys.Stdio.eprintln("Update worker unavailable") }
+        }
+        if !update_install_job.is_empty() && update_install_job[0].is_finished() {
+            try {
+                let finished = update_install_job.pop_linear()?
+                let result = std.sys.Thread.join(move finished)
+                match result {
+                    .Started { version } => {
+                        a.toast = "Installing Redline v$version..."
+                        a.toast_until = now + 3000000000u64
+                        done = true
+                    }
+                    .OpenedPage { version, url } => {
+                        a.update_status = .Idle
+                        a.open_url_request = .Some(url)
+                        a.toast = "Opening Redline v$version release page"
+                        a.toast_until = now + 3000000000u64
+                    }
+                    .Failed { message } => {
+                        a.update_status = .Error { message: message.clone() }
+                        a.toast = message
+                        a.toast_until = now + 3500000000u64
+                    }
+                }
+                a.dirty = true
+            } catch { std.NotFound { .. } => std.sys.Stdio.eprintln("Update install worker unavailable") }
+        }
+        if a.check_updates_request && update_check_job.is_empty() {
+            a.check_updates_request = false
+            match std.sys.Thread.spawn(0u8, { move _ =>
+                let res = redline.updater.check_for_updates()
+                redline.winchrome.Wake.wake()
+                res
+            }) {
+                .Ok(thread) => { update_check_job.push_linear(move thread) }
+                .Err(_) => {
+                    a.update_status = .Error { message: "Could not start update check" }
+                    a.dirty = true
+                }
+            }
+        }
+        if a.install_update_request.clone() is .Some(info) && update_install_job.is_empty() {
+            a.install_update_request = .None
+            let temp_root = std.sys.Env.var("TEMP").unwrap_or(std.sys.Env.var("TMP").unwrap_or(std.sys.Env.var("TMPDIR").unwrap_or("")))
+            match std.sys.Thread.spawn((info, temp_root), { move arg =>
+                let res = redline.updater.download_and_install(arg.0, arg.1)
+                redline.winchrome.Wake.wake()
+                res
+            }) {
+                .Ok(thread) => { update_install_job.push_linear(move thread) }
+                .Err(_) => {
+                    a.update_status = .Error { message: "Could not start update download" }
+                    a.dirty = true
+                }
+            }
+        }
+        if a.open_url_request.clone() is .Some(url) {
+            a.open_url_request = .None
+            try { ui.desktop.open_url(url)? } catch {
+                ui.desktop.Error.Unsupported => std.sys.Stdio.eprintln("Unable to open URL")
+                ui.desktop.Error.InvalidUrl { .. } => std.sys.Stdio.eprintln("Unable to open URL")
+                ui.desktop.Error.InvalidInput { .. } => std.sys.Stdio.eprintln("Unable to open URL")
+                ui.desktop.Error.Failed { .. } => std.sys.Stdio.eprintln("Unable to open URL")
+            }
         }
         if !first && a.git_refresh && now >= a.git_due && now >= next_git && git_job.is_empty() {
             a.git_refresh = false
@@ -1024,6 +1141,8 @@ pub fn run(cfg: redline.config.RedlineConfig,cli: redline.config.CliArgs,config_
     }
     Vec.drain_with(move git_job) { move job => let _ = std.sys.Thread.join(move job) }
     Vec.drain_with(move wt_job) { move job => let _ = std.sys.Thread.join(move job) }
+    Vec.drain_with(move update_check_job) { move job => let _ = std.sys.Thread.join(move job) }
+    Vec.drain_with(move update_install_job) { move job => let _ = std.sys.Thread.join(move job) }
     close(move a)
     scene.close()
     win.close()

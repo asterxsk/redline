@@ -27,7 +27,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.18362
 SetupIconFile={#RepoRoot}\redline.ico
-UninstallDisplayIcon={app}\{#AppExeName}
+UninstallDisplayIcon={app}\redline.ico
 UninstallDisplayName={#AppName}
 OutputDir={#RepoRoot}\dist
 OutputBaseFilename=Redline-Setup-{#AppVersion}-x64
@@ -35,6 +35,9 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 ChangesEnvironment=yes
+ChangesAssociations=yes
+CloseApplications=yes
+RestartApplications=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -47,12 +50,13 @@ Name: "contextmenu"; Description: "Add ""Open in Redline"" to folder context men
 
 [Files]
 Source: "{#RepoRoot}\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RepoRoot}\redline.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{%USERPROFILE}"; AppUserModelID: "dev.redline.Terminal"; Tasks: startmenu
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{%USERPROFILE}"; AppUserModelID: "dev.redline.Terminal"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\redline.ico"; WorkingDir: "{%USERPROFILE}"; AppUserModelID: "dev.redline.Terminal"; Tasks: startmenu
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\redline.ico"; WorkingDir: "{%USERPROFILE}"; AppUserModelID: "dev.redline.Terminal"; Tasks: desktopicon
 
 [Registry]
 ; User PATH registration (cleanly removed on uninstall via [Code])
@@ -60,15 +64,16 @@ Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; Value
 
 ; Windows Explorer "Open in Redline" context menu (background & folder)
 Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Redline"; ValueType: string; ValueName: ""; ValueData: "Open in Redline"; Tasks: contextmenu; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Redline"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExeName}"",0"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Redline"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\redline.ico"""; Tasks: contextmenu
 Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Redline\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" --cwd ""%V"""; Tasks: contextmenu
 
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\Redline"; ValueType: string; ValueName: ""; ValueData: "Open in Redline"; Tasks: contextmenu; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\Redline"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#AppExeName}"",0"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\Redline"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\redline.ico"""; Tasks: contextmenu
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\Redline\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" --cwd ""%V"""; Tasks: contextmenu
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; Flags: nowait skipifnotsilent
 
 [Code]
 function NeedsAddPath(Param: string): boolean;

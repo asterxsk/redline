@@ -24,7 +24,7 @@ ffmpeg @params -pass 2 -c:a copy -movflags +faststart demo/redline-demo.mp4
 - 00:04–00:24 — Follow a Git command through its block, the search results, the shell launcher and synchronized panes.
 - 00:24–00:32 — Open a folder, preview a URL, run a full-screen color study and bookmark its command.
 - 00:32–00:43 — Search for the cursor setting, switch to a beam, move the sidebar and customize the bottom bar.
-- 00:43–00:50 — Compare executable size and time to a visible prompt.
+- 00:43–00:50 — Compare executable size and median startup time using each app’s built-in timer.
 - 00:50–00:56 — Pull back from the Git branch to the workspace and finish on the red dial and needle.
 
 [backdrop.js](backdrop.js) projects two banks of curved fins behind the UI. Their spacing changes with depth, and red reflections sweep along the edges. The opening leaves extra space for the moving needle. Reflections brighten on the cuts and settle at frame 3220 for the final logo hold. All movement uses the film clock, so seeking to a frame reproduces the same lighting.
@@ -39,26 +39,28 @@ The instrumental score and isolated effects were generated for this film with Op
 
 ## Benchmark notes
 
-These are local results for two specific builds on one Windows x64 machine. They do not measure programming language speed.
+Both Windows x64 builds ran with `--startup-bench`, Command Prompt and the same empty working folder. Each 1280 × 712 window opened on the laptop’s built-in panel (`\\.\DISPLAY1`). The harness checked the window bounds (`-1830, 90` to `-550, 802`) and closed each process before starting the next.
 
-| Build | Executable bytes | Median prompt time |
+| Build | Executable bytes | Median startup |
 | --- | ---: | ---: |
-| Warped, Rust release-fast | 13,993,984 | 894.5 ms |
-| Redline, Blood | 4,905,984 | 809.6 ms |
+| Warped, Rust release-fast | 13,993,984 | 273.97 ms |
+| Redline, Blood (`--opt 3 --lto full`) | 4,973,568 | 174 ms |
 
-Both apps launched Command Prompt in the same folder on the same display. The timer started immediately before process creation. An external screen sampler waited for a dark terminal, title bar content and bright text in the expected prompt area. This includes Windows presentation and sampling delays. The two apps report internal frame timings at different stages, so the edit uses the external observation.
+The median difference was 99.97 ms, or 36.5% of Warped’s median. The film rounds the times to whole milliseconds and uses decimal MB.
 
-After one warm-up each, the test alternated which app launched first in each of ten pairs. These are warm launches. The film rounds the two medians and their difference to whole milliseconds and uses decimal MB.
+**What the timers measure.** Warped starts at entry to `main` and reports `WARPED_FIRST_FRAME_MS` during the first terminal paint, before presentation. Redline starts near the beginning of `main` and reports `REDLINE_FIRST_FRAME_MS` after calling present and making the window visible. These are app-reported startup times with different endpoints. They exclude the OS process launch and do not measure shell readiness or the time until pixels reach the screen.
+
+One warm-up per app was excluded (Warped 449.05 ms, Redline 179 ms). Redline went first in odd-numbered pairs and Warped in even-numbered pairs. All ten measured pairs are included.
 
 | Pair | Warped (ms) | Redline (ms) |
 | ---: | ---: | ---: |
-| 1 | 1043.7 | 322.2 |
-| 2 | 901.9 | 403.5 |
-| 3 | 887.1 | 820.7 |
-| 4 | 938.6 | 870.2 |
-| 5 | 651.9 | 328.2 |
-| 6 | 943.8 | 843.2 |
-| 7 | 905.0 | 822.1 |
-| 8 | 655.2 | 810.6 |
-| 9 | 655.3 | 808.6 |
-| 10 | 603.8 | 410.7 |
+| 1 | 278.34 | 181 |
+| 2 | 277.40 | 171 |
+| 3 | 273.80 | 172 |
+| 4 | 272.61 | 177 |
+| 5 | 279.14 | 173 |
+| 6 | 276.44 | 174 |
+| 7 | 262.98 | 174 |
+| 8 | 270.37 | 175 |
+| 9 | 274.13 | 174 |
+| 10 | 265.28 | 176 |

@@ -1226,6 +1226,32 @@ test "gear opens settings tab and shortcuts page and light theme applies immedia
     }
 }
 
+test "settings menu triggers check for updates and switches to update now" {
+    provide { std.sys.Host, pty.PtySys, std.os.Libc } {
+        let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
+        let gx = settings_gear_x(a) + 10.0
+        popup_test_click(mut a, gx, 16.0)
+        assert a.popup is .SettingsMenu
+        let r = settings_menu_rect(a)
+        let upd_y = r.y + MENU_PAD_Y + MENU_ROW_H * 5.0 + MENU_SEP_H * 2.0 + 12.0
+        popup_test_click(mut a, r.x + 20.0, upd_y)
+        assert a.check_updates_request && a.update_status is .Checking
+        assert a.popup is .SettingsMenu
+        let rel = redline.updater.ReleaseInfo {
+            version: "0.2.0",
+            asset_name: "Redline-Setup-0.2.0-x64.exe",
+            download_url: "https://github.com/asterxsk/redline/releases/download/v0.2.0/Redline-Setup-0.2.0-x64.exe",
+            html_url: "https://github.com/asterxsk/redline/releases/tag/v0.2.0",
+        }
+        a.check_updates_request = false
+        a.update_status = .Available { info: rel.clone() }
+        popup_test_click(mut a, r.x + 20.0, upd_y)
+        assert a.update_status is .Downloading { .. }
+        assert a.install_update_request == .Some(rel)
+        close(move a)
+    }
+}
+
 test "settings tab sidebar customization docks right and toggles sections live" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
         let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)

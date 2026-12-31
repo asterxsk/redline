@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  BLOOD_VERSION: "0.0.26"
+
 jobs:
   hygiene:
     runs-on: windows-latest
@@ -19,6 +22,9 @@ jobs:
             'package.blood',
             'package.lock',
             'main.blood',
+            'win_chrome.c',
+            'posix_chrome.c',
+            'updater.blood',
             'README.md',
             'LICENSE',
             'CONTRIBUTING.md',
@@ -26,8 +32,11 @@ jobs:
             'SECURITY.md',
             'CHANGELOG.md',
             'redline.ico',
+            'redline.svg',
             'installer/redline.iss',
-            'scripts/build-installer.ps1'
+            'scripts/build-installer.ps1',
+            'scripts/package-macos.sh',
+            'scripts/package-linux.sh'
           )
           foreach ($f in $required) {
             if (!(Test-Path -LiteralPath $f)) { throw "Missing required file: $f" }
@@ -43,7 +52,6 @@ jobs:
           }
           if (!(Test-Path -LiteralPath $iscc)) { throw 'Inno Setup compiler is missing' }
 
-          # The hygiene job has no Blood build. Supply a disposable payload for ISCC's source check.
           $stage = Join-Path $env:RUNNER_TEMP 'redline-installer'
           New-Item -ItemType Directory -Force "$stage/installer" | Out-Null
           Copy-Item installer/redline.iss "$stage/installer/"
@@ -51,3 +59,128 @@ jobs:
           New-Item -ItemType File -Force "$stage/redline.exe" | Out-Null
           & $iscc /Qp /O- "$stage/installer/redline.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC exited with $LASTEXITCODE" }
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC / Windows SDK
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Blood
+        shell: pwsh
+        run: |
+          $inst = Join-Path $env:RUNNER_TEMP 'install-blood.ps1'
+          Invoke-WebRequest -Uri 'https://blood-lang.org/install.ps1' -OutFile $inst
+          & $inst -Version $env:BLOOD_VERSION -NoPathUpdate -SkipDoctor
+          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $clang = (Get-Command clang.exe -ErrorAction SilentlyContinue).Source
+          if ($clang) { "BLOOD_CC=$clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append }
+
+      - name: Check, lint, test, and build (Windows x64)
+        shell: pwsh
+        run: |
+          blood --version
+          blood check
+          blood lint
+          blood test
+          blood build --opt 3 --lto full
+          Get-Item .\redline.exe | Select-Object Name, Length
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1 -SkipBuild
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: redline-windows-x64
+          path: dist/Redline-Setup-*-x64.exe
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Blood
+        shell: bash
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check, lint, test, and build (macOS arm64)
+        shell: bash
+        run: |
+          blood --version
+          blood check
+          blood lint
+          blood test
+          blood build --opt 3 --lto full -o redline
+          ls -lh redline
+
+      - name: Package macOS DMG
+        shell: bash
+        run: |
+          chmod +x scripts/package-macos.sh
+          ./scripts/package-macos.sh 0.1.0 arm64
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: redline-macos-arm64
+          path: dist/Redline-*-macos-arm64.dmg
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux desktop dependencies & wgpu-native
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-19 lld-19 pkg-config unzip curl \
+            libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev \
+            libfreetype-dev libharfbuzz-dev libfontconfig-dev libdbus-1-dev
+          echo "BLOOD_CC=/usr/bin/clang-19" >> "$GITHUB_ENV"
+          curl -fsSL -o /tmp/wgpu.zip "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip"
+          sudo mkdir -p /usr/local/include/webgpu /usr/local/lib
+          mkdir -p /tmp/wgpu
+          unzip -q /tmp/wgpu.zip -d /tmp/wgpu
+          sudo cp -r /tmp/wgpu/include/webgpu/* /usr/local/include/webgpu/
+          sudo cp /tmp/wgpu/lib/libwgpu_native.so /usr/local/lib/
+          sudo ldconfig
+
+      - name: Install Blood
+        shell: bash
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check, lint, test, and build (Linux x64)
+        shell: bash
+        run: |
+          blood --version
+          blood check
+          blood lint
+          blood test
+          blood build --opt 3 --lto full -o redline
+          ls -lh redline
+
+      - name: Package Linux tarball
+        shell: bash
+        run: |
+          chmod +x scripts/package-linux.sh
+          ./scripts/package-linux.sh 0.1.0 x64
+
+      - name: Upload Linux tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: redline-linux-x64
+          path: dist/Redline-*-linux-x64.tar.gz

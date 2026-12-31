@@ -89,11 +89,10 @@ priv fn tabcfg_sub_rect(a: AppState) -> PopupRect {
 }
 
 priv fn settings_menu_rect(a: AppState) -> PopupRect {
-    // Align right edge ~12px past gear center (gear center = a.width - 161.0).
-    let right = (a.width - 149.0).min(a.width - 8.0)
+    let right = (a.width - win_controls_w() - 11.0).min(a.width - 8.0)
     let x = (right - SETTINGS_MENU_W).max(8.0)
-    // Settings, Keyboard shortcuts | sep | Open settings.toml, Reload configuration, View Redline logs
-    let h = menu_height(5, 1)
+    // Settings, Keyboard shortcuts | sep | Open settings.toml, Reload configuration, View Redline logs | sep | Check for updates / Update now
+    let h = menu_height(6, 2)
     PopupRect { x, y: 35.0, w: SETTINGS_MENU_W, h }
 }
 
@@ -256,6 +255,25 @@ priv fn draw_settings_menu(a: AppState, mut v: ui.View<u8>) {
     draw_menu_row(a, mut v, "sm_reload", r.x, y, r.w, "Reload configuration", "", .None, false, true)
     y += MENU_ROW_H
     draw_menu_row(a, mut v, "sm_logs", r.x, y, r.w, "View Redline logs", "", .None, false, true)
+    y += MENU_ROW_H
+    draw_menu_sep(mut v, "sm_sep2", r.x, y, r.w, t.menu_sep)
+    y += MENU_SEP_H
+    match a.update_status {
+        .Available { info } => {
+            let hot = over(a, r.x + 4.0, y, r.w - 8.0, MENU_ROW_H)
+            let bg = if hot { t.accent.with_alpha(0.22) } else { t.accent.with_alpha(0.12) }
+            fill(mut v, "hlsm_upd", r.x + 4.0, y, r.w - 8.0, MENU_ROW_H, bg, 4.0)
+            let ver_tag = "v${info.version}"
+            let sc_w = shortcut_width(a, ver_tag)
+            label(mut v, "lbsm_upd", r.x + 14.0, y + 4.5, (r.w - sc_w - 36.0).max(20.0), "Update now", t.accent, 12.0, a.ui_semibold_face)
+            label(mut v, "scsm_upd", (r.x + r.w - 14.0 - sc_w).max(r.x + 90.0), y + 5.0, sc_w + 4.0, ver_tag, t.accent, 11.0, a.ui_face)
+        }
+        .Checking => draw_menu_row(a, mut v, "sm_upd", r.x, y, r.w, "Checking for updates...", "", .None, false, false)
+        .Downloading { .. } => draw_menu_row(a, mut v, "sm_upd", r.x, y, r.w, "Downloading update...", "", .None, false, false)
+        .UpToDate => draw_menu_row(a, mut v, "sm_upd", r.x, y, r.w, "Check for updates", "Up to date", .None, false, true)
+        .Error { .. } => draw_menu_row(a, mut v, "sm_upd", r.x, y, r.w, "Check for updates", "Retry", .None, false, true)
+        .Idle => draw_menu_row(a, mut v, "sm_upd", r.x, y, r.w, "Check for updates", "v${redline.updater.CURRENT_VERSION}", .None, false, true)
+    }
 }
 
 priv fn draw_block_menu(a: AppState, anchor_x: f32, anchor_y: f32, has_output: bool, mut v: ui.View<u8>) {
@@ -530,6 +548,25 @@ priv fn handle_settings_menu_click(mut a: AppState) -> bool {
     if a.y >= y && a.y < y + MENU_ROW_H {
         a.popup = .None
         a.open_logs_request = true
+        return true
+    }
+    y += MENU_ROW_H + MENU_SEP_H
+    if a.y >= y && a.y < y + MENU_ROW_H {
+        match a.update_status.clone() {
+            .Available { info } => {
+                let ver = info.version.clone()
+                a.update_status = .Downloading { version: ver.clone() }
+                a.install_update_request = .Some(info)
+                a.toast = "Downloading Redline v$ver..."
+                a.dirty = true
+            }
+            .Checking | .Downloading { .. } => ()
+            .Idle | .UpToDate | .Error { .. } => {
+                a.update_status = .Checking
+                a.check_updates_request = true
+                a.dirty = true
+            }
+        }
         return true
     }
     true

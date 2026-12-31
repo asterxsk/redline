@@ -1,0 +1,54 @@
+namespace redline.updater
+
+test "semver comparison handles v-prefixes, multi-digit parts, and prereleases" {
+    assert normalize_version("v0.2.0") == "0.2.0"
+    assert normalize_version("V1.2.3") == "1.2.3"
+    assert normalize_version("0.1.0") == "0.1.0"
+    assert is_newer_version("v0.1.1", "0.1.0")
+    assert is_newer_version("v0.2.0", "0.1.9")
+    assert is_newer_version("v0.10.0", "0.2.0")
+    assert is_newer_version("v1.0.0", "0.99.99")
+    assert !is_newer_version("v0.1.0", "0.1.0")
+    assert !is_newer_version("v0.0.9", "0.1.0")
+    assert is_newer_version("v0.2.0-rc1", "0.1.0")
+}
+
+test "parse_release_json selects platform-specific installer assets" {
+    let body = "{\"tag_name\": \"v0.2.0\", \"html_url\": \"https://github.com/asterxsk/redline/releases/tag/v0.2.0\", \"assets\": ["
+    body.push("{\"name\": \"Redline-0.2.0-macos.dmg\", \"browser_download_url\": \"https://github.com/asterxsk/redline/releases/download/v0.2.0/Redline-0.2.0-macos.dmg\"},")
+    body.push("{\"name\": \"Redline-0.2.0-linux-x64.tar.gz\", \"browser_download_url\": \"https://github.com/asterxsk/redline/releases/download/v0.2.0/Redline-0.2.0-linux-x64.tar.gz\"},")
+    body.push("{\"name\": \"Redline-Setup-0.2.0-x64.exe\", \"browser_download_url\": \"https://github.com/asterxsk/redline/releases/download/v0.2.0/Redline-Setup-0.2.0-x64.exe\"}")
+    body.push("]}")
+
+    let win = parse_release_json(body, 2u8)
+    assert win is .Some(_)
+    if win is .Some(info) {
+        assert info.version == "0.2.0"
+        assert info.asset_name == "Redline-Setup-0.2.0-x64.exe"
+        assert info.download_url.ends_with("Redline-Setup-0.2.0-x64.exe")
+    }
+
+    let mac = parse_release_json(body, 1u8)
+    assert mac is .Some(_)
+    if mac is .Some(info) {
+        assert info.asset_name == "Redline-0.2.0-macos.dmg"
+    }
+
+    let lin = parse_release_json(body, 0u8)
+    assert lin is .Some(_)
+    if lin is .Some(info) {
+        assert info.asset_name == "Redline-0.2.0-linux-x64.tar.gz"
+    }
+}
+
+test "parse_release_json falls back cleanly when no matching asset exists" {
+    let body = "{\"tag_name\": \"v0.3.0\", \"html_url\": \"https://github.com/asterxsk/redline/releases/tag/v0.3.0\", \"assets\": []}"
+    let res = parse_release_json(body, 2u8)
+    assert res is .Some(_)
+    if res is .Some(info) {
+        assert info.version == "0.3.0"
+        assert info.asset_name == ""
+        assert info.download_url == ""
+        assert info.html_url == "https://github.com/asterxsk/redline/releases/tag/v0.3.0"
+    }
+}

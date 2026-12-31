@@ -1,0 +1,153 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+env:
+  BLOOD_VERSION: "0.0.26"
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VER="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Install Blood
+        shell: pwsh
+        run: |
+          $inst = Join-Path $env:RUNNER_TEMP 'install-blood.ps1'
+          Invoke-WebRequest -Uri 'https://blood-lang.org/install.ps1' -OutFile $inst
+          & $inst -Version $env:BLOOD_VERSION -NoPathUpdate -SkipDoctor
+          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $clang = (Get-Command clang.exe -ErrorAction SilentlyContinue).Source
+          if ($clang) { "BLOOD_CC=$clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append }
+      - name: Test & build installer
+        shell: pwsh
+        run: |
+          blood check
+          blood lint
+          blood test
+          blood build --opt 3 --lto full
+          pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1 -SkipBuild
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/Redline-Setup-*-x64.exe
+
+  macos:
+    needs: meta
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        shell: bash
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Test & package DMG
+        shell: bash
+        run: |
+          blood check
+          blood lint
+          blood test
+          blood build --opt 3 --lto full -o redline
+          chmod +x scripts/package-macos.sh
+          ./scripts/package-macos.sh "${{ needs.meta.outputs.version }}" arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/Redline-*-macos-arm64.dmg
+
+  linux:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux desktop dependencies & wgpu-native
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-19 lld-19 pkg-config unzip curl \
+            libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev \
+            libfreetype-dev libharfbuzz-dev libfontconfig-dev libdbus-1-dev
+          echo "BLOOD_CC=/usr/bin/clang-19" >> "$GITHUB_ENV"
+          curl -fsSL -o /tmp/wgpu.zip "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip"
+          sudo mkdir -p /usr/local/include/webgpu /usr/local/lib
+          mkdir -p /tmp/wgpu
+          unzip -q /tmp/wgpu.zip -d /tmp/wgpu
+          sudo cp -r /tmp/wgpu/include/webgpu/* /usr/local/include/webgpu/
+          sudo cp /tmp/wgpu/lib/libwgpu_native.so /usr/local/lib/
+          sudo ldconfig
+      - name: Install Blood
+        shell: bash
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Test & package tarball
+        shell: bash
+        run: |
+          blood check
+          blood lint
+          blood test
+          blood build --opt 3 --lto full -o redline
+          chmod +x scripts/package-linux.sh
+          ./scripts/package-linux.sh "${{ needs.meta.outputs.version }}" x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/Redline-*-linux-x64.tar.gz
+
+  publish:
+    needs: [meta, windows, macos, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate checksums & publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          gh release create "${{ needs.meta.outputs.tag }}" \
+            --repo "${{ github.repository }}" \
+            --title "Redline ${{ needs.meta.outputs.tag }}" \
+            --generate-notes \
+            * || gh release upload "${{ needs.meta.outputs.tag }}" \
+            --repo "${{ github.repository }}" \
+            --clobber \
+            *

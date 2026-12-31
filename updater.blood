@@ -1,0 +1,300 @@
+namespace redline.updater
+
+pub const CURRENT_VERSION: str = "0.1.0"
+pub const RELEASES_API_URL: str = "https://api.github.com/repos/asterxsk/redline/releases/latest"
+pub const RELEASES_PAGE_URL: str = "https://github.com/asterxsk/redline/releases/latest"
+
+@derive(Eq, Show)
+pub struct ReleaseInfo {
+    pub version: str,
+    pub asset_name: str,
+    pub download_url: str,
+    pub html_url: str,
+}
+
+@derive(Eq, Show)
+pub enum CheckResult {
+    UpToDate { current: str },
+    UpdateAvailable { info: ReleaseInfo },
+    Failed { message: str },
+}
+
+@derive(Eq, Show)
+pub enum InstallResult {
+    Started { version: str },
+    OpenedPage { version: str, url: str },
+    Failed { message: str },
+}
+
+pub fn normalize_version(tag: str) -> str {
+    let s = tag.trim()
+    if s.starts_with("v") || s.starts_with("V") {
+        return s[1..s.len()].clone()
+    }
+    s
+}
+
+priv fn parse_u64_digits(s: str) -> u64 {
+    let val = 0u64
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < '0' || b > '9' { break }
+        val = val * 10u64 + (b - '0').to_u64()
+    }
+    val
+}
+
+priv fn version_parts(v: str) -> (u64, u64, u64) {
+    let clean = normalize_version(v)
+    let core = clean.split("-")[0].split("+")[0]
+    let parts = core.split(".")
+    let major = if parts.len() > 0 { parse_u64_digits(parts[0]) } else { 0u64 }
+    let minor = if parts.len() > 1 { parse_u64_digits(parts[1]) } else { 0u64 }
+    let patch = if parts.len() > 2 { parse_u64_digits(parts[2]) } else { 0u64 }
+    (major, minor, patch)
+}
+
+pub fn is_newer_version(latest: str, current: str) -> bool {
+    let a = version_parts(latest)
+    let b = version_parts(current)
+    if a.0 != b.0 { return a.0 > b.0 }
+    if a.1 != b.1 { return a.1 > b.1 }
+    a.2 > b.2
+}
+
+priv fn parse_json_str_at(s: str, quote_pos: u64) -> Option<(str, u64)> {
+    if quote_pos >= s.len() || s.byte(quote_pos) != '"' { return .None }
+    let out = ""
+    let i = quote_pos + 1
+    let seg_start = i
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '"' {
+            if i > seg_start { out.push(s[seg_start..i].clone()) }
+            return .Some((out, i + 1))
+        }
+        if b == '\\' && i + 1 < s.len() {
+            if i > seg_start { out.push(s[seg_start..i].clone()) }
+            let esc = s.byte(i + 1)
+            if esc == '"' { out.push("\"") }
+            else if esc == '\\' { out.push("\\") }
+            else if esc == '/' { out.push("/") }
+            else if esc == 'n' { out.push("\n") }
+            else if esc == 'r' { out.push("\r") }
+            else if esc == 't' { out.push("\t") }
+            else { out.push(s[i + 1..i + 2].clone()) }
+            i += 2
+            seg_start = i
+            continue
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn skip_ws(s: str, start: u64) -> u64 {
+    let i = start
+    while i < s.len() {
+        let b = s.byte(i)
+        if b != ' ' && b != '\t' && b != '\n' && b != '\r' { break }
+        i += 1
+    }
+    i
+}
+
+priv fn find_sub(s: str, needle: str) -> Option<u64> {
+    try { .Some(s.find(needle)?) } catch { std.NotFound { .. } => .None }
+}
+
+priv fn find_json_string_field(s: str, key: str, from: u64) -> Option<(str, u64)> {
+    let needle = "\"$key\""
+    let pos = from
+    while pos < s.len() {
+        if find_sub(s[pos..s.len()], needle) is .Some(off) {
+            let after_key = skip_ws(s, pos + off + needle.len())
+            if after_key < s.len() && s.byte(after_key) == ':' {
+                let val_pos = skip_ws(s, after_key + 1)
+                if val_pos < s.len() && s.byte(val_pos) == '"' {
+                    return parse_json_str_at(s, val_pos)
+                }
+            }
+            pos = pos + off + needle.len()
+        } else {
+            return .None
+        }
+    }
+    .None
+}
+
+priv fn asset_priority(name: str, target_os: u8) -> u64 {
+    let low = name.lower()
+    if target_os == 2u8 {
+        if low.ends_with(".exe") && low.contains("setup") { return 100 }
+        if low.ends_with(".exe") && low.contains("x64") { return 90 }
+        if low.ends_with(".exe") { return 80 }
+        if low.ends_with(".msi") { return 70 }
+        if low.contains("win") && low.ends_with(".zip") { return 50 }
+        return 0
+    }
+    if target_os == 1u8 {
+        if low.ends_with(".dmg") { return 100 }
+        if low.ends_with(".pkg") { return 90 }
+        if (low.contains("mac") || low.contains("darwin")) && (low.ends_with(".tar.gz") || low.ends_with(".zip")) { return 80 }
+        return 0
+    }
+    if low.ends_with(".appimage") { return 100 }
+    if low.contains("linux") && low.ends_with(".tar.gz") { return 90 }
+    if low.ends_with(".tar.gz") && !low.contains("mac") && !low.contains("darwin") && !low.contains("win") { return 70 }
+    0
+}
+
+pub fn parse_release_json(body: str, target_os: u8) -> Option<ReleaseInfo> {
+    let tag = if find_json_string_field(body, "tag_name", 0) is .Some((v, _)) { v } else { return .None }
+    let version = normalize_version(tag)
+    if version.is_empty() { return .None }
+    let html_url = if find_json_string_field(body, "html_url", 0) is .Some((u, _)) { u } else { RELEASES_PAGE_URL }
+    let best_name = ""
+    let best_url = ""
+    let best_prio = 0u64
+
+    if find_sub(body, "\"assets\"") is .Some(assets_pos) {
+        let cur = assets_pos
+        while cur < body.len() {
+            if find_json_string_field(body, "browser_download_url", cur) is .Some((url, next_cur)) {
+                let name = ""
+                let parts = url.split("/")
+                if parts.len() > 0 { name = parts[parts.len() - 1].clone() }
+                let prio = asset_priority(name, target_os)
+                if prio > best_prio {
+                    best_prio = prio
+                    best_name = name
+                    best_url = url
+                }
+                cur = next_cur
+            } else {
+                break
+            }
+        }
+    }
+    .Some(ReleaseInfo { version, asset_name: best_name, download_url: best_url, html_url })
+}
+
+priv fn curl_bin() -> str {
+    if std.os.target_os() == 2u8 { "curl.exe" } else { "curl" }
+}
+
+priv fn str_to_bytes(s: str) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(s.len())
+    for i in 0..s.len() { out.push(s.byte(i)) }
+    out
+}
+
+pub fn check_for_updates() -> CheckResult needs { std.sys.Process } {
+    let cmd = std.sys.command(curl_bin())
+    cmd.args = [
+        "-sS", "-L", "-m", "10",
+        "-w", "\n%{http_code}",
+        "-H", "Accept: application/vnd.github+json",
+        "-H", "User-Agent: Redline/$CURRENT_VERSION",
+        RELEASES_API_URL,
+    ]
+    cmd.timeout_ns = 15000000000u64
+    cmd.stdout = .Capture
+    cmd.stderr = .Capture
+    let out = try { std.sys.Process.run_status(cmd)? } catch {
+        std.sys.IoError { .. } => return .Failed { message: "Could not reach GitHub" }
+    }
+    if !(out.status is .Code { code: 0 }) {
+        return .Failed { message: "Update check failed" }
+    }
+    let text = out.stdout
+    let last_nl = 0u64
+    let found_nl = false
+    for i in 0..text.len() {
+        if text.byte(i) == '\n' { last_nl = i; found_nl = true }
+    }
+    let code_str = if found_nl { text[last_nl + 1..text.len()].trim() } else { text.trim() }
+    let body = if found_nl { text[0..last_nl].clone() } else { "" }
+    if code_str == "404" {
+        return .UpToDate { current: CURRENT_VERSION }
+    }
+    if code_str != "200" {
+        return .Failed { message: "GitHub returned HTTP $code_str" }
+    }
+    if parse_release_json(body, std.os.target_os()) is .Some(info) {
+        if is_newer_version(info.version, CURRENT_VERSION) {
+            return .UpdateAvailable { info }
+        }
+        return .UpToDate { current: CURRENT_VERSION }
+    }
+    .Failed { message: "Invalid release response" }
+}
+
+pub fn update_temp_dir(temp_root: str) -> str {
+    let base = if !temp_root.is_empty() { temp_root.clone() }
+        else if std.os.target_os() == 2u8 { "C:\\Windows\\Temp" }
+        else { "/tmp" }
+    std.path.join(base, "redline-update")
+}
+
+pub fn download_and_install(info: ReleaseInfo, temp_root: str) -> InstallResult needs { std.sys.Process, std.sys.Fs, redline.winchrome.Wake } {
+    let ver = info.version.clone()
+    let page = info.html_url.clone()
+    if info.download_url.is_empty() || info.asset_name.is_empty() {
+        return .OpenedPage { version: ver, url: page }
+    }
+    let dir = update_temp_dir(temp_root)
+    let made = try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => false }
+    if !made { return .Failed { message: "Could not create update folder" } }
+    let dest = std.path.join(dir, info.asset_name)
+    let cmd = std.sys.command(curl_bin())
+    cmd.args = [
+        "-fsSL", "-m", "300",
+        "-H", "User-Agent: Redline/$CURRENT_VERSION",
+        "-o", dest.clone(),
+        info.download_url.clone(),
+    ]
+    cmd.timeout_ns = 310000000000u64
+    cmd.stdout = .Null
+    cmd.stderr = .Capture
+    let out = try { std.sys.Process.run_status(cmd)? } catch {
+        std.sys.IoError { .. } => return .Failed { message: "Could not download update" }
+    }
+    if !(out.status is .Code { code: 0 }) {
+        return .Failed { message: "Download failed" }
+    }
+    let ok_size = try {
+        let st = std.sys.Fs.stat(dest)?
+        st.len > 1024u64
+    } catch { std.sys.IoError { .. } => false }
+    if !ok_size {
+        return .Failed { message: "Downloaded file is empty" }
+    }
+
+    let os = std.os.target_os()
+    if os == 2u8 {
+        let p = str_to_bytes(dest)
+        let a = str_to_bytes("/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS /NORESTART")
+        if redline.winchrome.Wake.launch_detached(p.view_of(), p.len(), a.view_of(), a.len()) {
+            return .Started { version: ver }
+        }
+        return .Failed { message: "Could not start installer" }
+    }
+    if os == 1u8 {
+        let p = str_to_bytes("open")
+        let a = str_to_bytes(dest)
+        if redline.winchrome.Wake.launch_detached(p.view_of(), p.len(), a.view_of(), a.len()) {
+            return .Started { version: ver }
+        }
+        return .OpenedPage { version: ver, url: page }
+    }
+    if dest.lower().ends_with(".appimage") {
+        let p = str_to_bytes("sh")
+        let script = "-c \"chmod +x '$dest' && exec '$dest'\""
+        let a = str_to_bytes(script)
+        if redline.winchrome.Wake.launch_detached(p.view_of(), p.len(), a.view_of(), a.len()) {
+            return .Started { version: ver }
+        }
+    }
+    .OpenedPage { version: ver, url: page }
+}

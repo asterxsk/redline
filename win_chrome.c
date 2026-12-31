@@ -3,7 +3,9 @@
 #include <windowsx.h>
 #include <dwmapi.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #pragma comment(linker, "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup")
 
@@ -121,6 +123,15 @@ bool redline_win_attach(void) {
     last_corner = corner;
     MARGINS margins = {0, 0, 0, 1};
     DwmExtendFrameIntoClientArea(h, &margins);
+    HINSTANCE exe_inst = GetModuleHandleW(NULL);
+    if (exe_inst) {
+        HICON big_ic = (HICON)LoadImageW(exe_inst, MAKEINTRESOURCEW(1), IMAGE_ICON,
+            GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED);
+        HICON sm_ic = (HICON)LoadImageW(exe_inst, MAKEINTRESOURCEW(1), IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
+        if (big_ic) SendMessageW(h, WM_SETICON, ICON_BIG, (LPARAM)big_ic);
+        if (sm_ic) SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)sm_ic);
+    }
     return SetWindowPos(h, NULL, 0, 0, client.right, client.bottom,
         SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW) != 0;
 }
@@ -128,6 +139,39 @@ bool redline_win_attach(void) {
 void redline_win_wake(void) {
     HWND h = window;
     if (h) PostMessageW(h, WM_APP + 1, 0, 0);
+}
+
+bool redline_win_launch_detached(const uint8_t *path, uint64_t path_len, const uint8_t *args, uint64_t args_len) {
+    if (!path || path_len == 0 || path_len > 32768 || args_len > 32768) return false;
+    int pw = MultiByteToWideChar(CP_UTF8, 0, (const char *)path, (int)path_len, NULL, 0);
+    if (pw <= 0) return false;
+    int aw = (args && args_len > 0) ? MultiByteToWideChar(CP_UTF8, 0, (const char *)args, (int)args_len, NULL, 0) : 0;
+    size_t total = (size_t)pw + (size_t)aw + 6u;
+    WCHAR *cmd = (WCHAR *)calloc(total, sizeof(WCHAR));
+    if (!cmd) return false;
+    size_t pos = 0;
+    cmd[pos++] = L'"';
+    MultiByteToWideChar(CP_UTF8, 0, (const char *)path, (int)path_len, cmd + pos, pw);
+    pos += (size_t)pw;
+    cmd[pos++] = L'"';
+    if (aw > 0) {
+        cmd[pos++] = L' ';
+        MultiByteToWideChar(CP_UTF8, 0, (const char *)args, (int)args_len, cmd + pos, aw);
+        pos += (size_t)aw;
+    }
+    cmd[pos] = L'\0';
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    ZeroMemory(&si, sizeof(si));
+    ZeroMemory(&pi, sizeof(pi));
+    si.cb = sizeof(si);
+    BOOL ok = CreateProcessW(NULL, cmd, NULL, NULL, FALSE,
+        DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, NULL, NULL, &si, &pi);
+    free(cmd);
+    if (!ok) return false;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
 }
 
 void redline_win_set_drag_span(float left, float right) { drag_left = left; drag_right = right; }
@@ -145,7 +189,6 @@ bool redline_win_hover_cleared(void) {
     hover_cleared = false;
     return true;
 }
-#include <stdint.h>
 
 void redline_local_hhmm(uint8_t *out) {
     SYSTEMTIME st;

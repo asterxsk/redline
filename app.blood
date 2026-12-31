@@ -9,6 +9,20 @@ priv const TAB_FONT_SIZE: f32 = 12.0
 @derive(Copy, Eq)
 pub enum WindowAction { None, Minimize, ToggleMaximize, Close }
 
+@derive(Eq, Show)
+pub enum UpdateStatus {
+    Idle,
+    Checking,
+    UpToDate,
+    Available { info: redline.updater.ReleaseInfo },
+    Downloading { version: str },
+    Error { message: str },
+}
+
+priv fn win_controls_w() -> f32 {
+    if std.os.target_os() == 2u8 { 138.0 } else { 0.0 }
+}
+
 pub struct IconAtlas {
     main: Vec<Option<ui.ImageId>> = [],
     sub: Vec<Option<ui.ImageId>> = [],
@@ -57,6 +71,10 @@ pub struct AppState {
     open_configs_dir_request: bool = false,
     open_logs_request: bool = false,
     create_worktree_request: Option<str> = .None,
+    update_status: UpdateStatus = .Idle,
+    check_updates_request: bool = false,
+    install_update_request: Option<redline.updater.ReleaseInfo> = .None,
+    open_url_request: Option<str> = .None,
     cwd_width: f32 = 0.0, git_width: f32 = 0.0, clock_width: f32 = 0.0,
     title_widths: Vec<f32> = [],
     shortcut_widths: Vec<(str, f32)> = [],
@@ -815,7 +833,7 @@ priv struct TabStrip {
 priv fn tab_strip(a: AppState) -> TabStrip {
     let n = a.layout.tabs.len()
     let active_idx = a.layout.active_tab
-    let right = (a.width-184.0).max(80.0)
+    let right = (a.width - win_controls_w() - 46.0).max(80.0)
     let overflow = n > 1 && n.to_f32()*88.0 > right-100.0
     let arrow: f32 = if overflow { 20.0 } else { 0.0 }
     let left = 52.0+arrow
@@ -832,7 +850,8 @@ priv fn tab_strip(a: AppState) -> TabStrip {
 priv fn tab_click(mut a: AppState,now: u64,button: ui.Button) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     let p = tab_strip(a)
     if button == .Right { return }
-    if button == .Left && a.x >= a.width-138.0 {
+    let wc = win_controls_w()
+    if wc > 0.0 && button == .Left && a.x >= a.width - wc {
         a.popup = .None
         a.window_action = if a.x >= a.width-46.0 { .Close } else if a.x >= a.width-92.0 { .ToggleMaximize } else { .Minimize }
         return
@@ -1051,7 +1070,8 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
         if ev.kind == ui.engine.EV_DOWN && a.y < 34.0 && ui.engine.button_from_mods(ev.mods) == .Left {
             let p = tab_strip(a)
             let gx = settings_gear_x(a)
-            if a.x >= a.width - 138.0 || over(a, gx - 1.0, 5.0, 24.0, 24.0) || over(a, p.plus + 24.0, 5.0, 18.0, 24.0) {
+            let wc = win_controls_w()
+            if (wc > 0.0 && a.x >= a.width - wc) || over(a, gx - 1.0, 5.0, 24.0, 24.0) || over(a, p.plus + 24.0, 5.0, 18.0, 24.0) {
                 tab_click(mut a, ev.t_ns, .Left)
                 return
             }

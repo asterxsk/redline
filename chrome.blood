@@ -156,7 +156,7 @@ priv fn group_accent_color(color_idx: u8) -> ui.Color {
     ui.Color.srgb(bytes[0], bytes[1], bytes[2], 1.0)
 }
 
-priv fn settings_gear_x(a: AppState) -> f32 { a.width - 172.0 }
+priv fn settings_gear_x(a: AppState) -> f32 { a.width - win_controls_w() - 34.0 }
 
 priv fn settings_popup_active(a: AppState) -> bool {
     a.popup is .SettingsMenu || redline.layout.active_is_settings(a.layout)
@@ -253,13 +253,18 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
             if g_hot { fill(mut v,"gear_bg",gx+1.0,7.0,20.0,20.0,t.surface_2,10.0) }
             icon(mut v,"gear_ic",gx+4.0,10.0,14.0,if g_hot { a.icons.main } else { a.icons.sub },.Settings)
         }
+        if a.update_status is .Available { .. } {
+            fill(mut v,"gear_upd_dot",gx+16.5,6.5,6.0,6.0,t.accent,3.0)
+        }
     }
-    for i in 0u64..3u64 {
-        let x = a.width-138.0+i.to_f32()*46.0
-        let hot = over(a,x,0.0,46.0,33.0)
-        if hot { fill(mut v,"winbg$i",x,0.0,46.0,33.0,if i == 2 { t.close_hover_bg } else { t.surface_3 }) }
-        let glyph = if i == 0 { "\u{e921}" } else if i == 2 { "\u{e8bb}" } else if a.window_maximized { "\u{e923}" } else { "\u{e922}" }
-        label(mut v,"win$i",x+18.0,9.5,14.0,glyph,if hot && i == 2 { t.close_hover_fg } else { t.text_main },10.0,a.symbol_face)
+    if std.os.target_os() == 2u8 {
+        for i in 0u64..3u64 {
+            let x = a.width-138.0+i.to_f32()*46.0
+            let hot = over(a,x,0.0,46.0,33.0)
+            if hot { fill(mut v,"winbg$i",x,0.0,46.0,33.0,if i == 2 { t.close_hover_bg } else { t.surface_3 }) }
+            let glyph = if i == 0 { "\u{e921}" } else if i == 2 { "\u{e8bb}" } else if a.window_maximized { "\u{e923}" } else { "\u{e922}" }
+            label(mut v,"win$i",x+18.0,9.5,14.0,glyph,if hot && i == 2 { t.close_hover_fg } else { t.text_main },10.0,a.symbol_face)
+        }
     }
 }
 

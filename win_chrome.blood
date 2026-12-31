@@ -16,5 +16,6 @@ pub extern service Native {
 
 pub shareable extern service Wake {
     fn wake() = "redline_win_wake"
+    fn launch_detached(@ptr path: [u8], path_len: u64, @ptr args: [u8], args_len: u64) -> bool = "redline_win_launch_detached"
 }
 

@@ -591,9 +591,22 @@ pub fn launch_configs_dir() -> Option<str> needs { std.sys.Env } {
 }
 
 pub fn log_file_path() -> Option<str> needs { std.sys.Env } {
-    let dir = std.sys.Env.var("LOCALAPPDATA").unwrap_or("")
-    if dir.is_empty() { return .None }
-    .Some("$dir\\redline\\logs\\redline.log")
+    let os = std.os.target_os()
+    if os == 2u8 {
+        let dir = std.sys.Env.var("LOCALAPPDATA").unwrap_or("")
+        if dir.is_empty() { return .None }
+        return .Some("$dir\\redline\\logs\\redline.log")
+    }
+    if os == 1u8 {
+        let home = std.sys.Env.var("HOME").unwrap_or("")
+        if home.is_empty() { return .None }
+        return .Some(std.path.join(home, "Library/Logs/Redline/redline.log"))
+    }
+    let state = std.sys.Env.var("XDG_STATE_HOME").unwrap_or("")
+    if !state.is_empty() { return .Some(std.path.join(state, "redline/redline.log")) }
+    let home = std.sys.Env.var("HOME").unwrap_or("")
+    if home.is_empty() { return .None }
+    .Some(std.path.join(home, ".local/state/redline/redline.log"))
 }
 
 @derive(Eq, Show)
@@ -625,7 +638,15 @@ pub fn ensure_sample_launch_config(dir: str) -> Option<str> needs { std.sys.Fs }
     try {
         std.sys.Fs.make_dir_all(dir)?
         if !std.sys.Fs.exists(path)? {
-            std.sys.write_text(path, "name = \"Sample\"\n# cwd = \"C:/Projects\"\n# shell = \"pwsh.exe\"\n")?
+            let os = std.os.target_os()
+            let sample = if os == 2u8 {
+                "name = \"Sample\"\n# cwd = \"C:/Projects\"\n# shell = \"pwsh.exe\"\n"
+            } else if os == 1u8 {
+                "name = \"Sample\"\n# cwd = \"/Users/you/Projects\"\n# shell = \"/bin/zsh\"\n"
+            } else {
+                "name = \"Sample\"\n# cwd = \"/home/you/projects\"\n# shell = \"/bin/bash\"\n"
+            }
+            std.sys.write_text(path, sample)?
         }
         .Some(path)
     } catch { std.sys.IoError { .. } => .None }

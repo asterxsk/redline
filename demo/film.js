@@ -257,20 +257,25 @@ function customize(t){
   }
 }
 
+// Median --startup-bench readings and file lengths from the builds in PRODUCTION.md.
+const warpedBuild={startup:273.97,bytes:13993984};
+const redlineBuild={startup:174,bytes:4973568};
 function performance(t){
   const timing=t>=45.8, a=timing?45.8:42.65, swap=timing?47.17:44;
   const p=r(t,swap-.19,swap+.24), enter=out((t-a)/.36);
-  const blood=p>=.5, ratio=timing?809.6/894.5:4905984/13993984;
-  const num=timing?(blood?'810 ms':'895 ms'):(blood?'4.91 MB':'13.99 MB');
+  const blood=p>=.5, build=blood?redlineBuild:warpedBuild;
+  const metric=timing?'startup':'bytes', ratio=redlineBuild[metric]/warpedBuild[metric];
+  const num=timing?Math.round(build.startup)+' ms':(build.bytes/1e6).toFixed(2)+' MB';
+  const saved=Math.round(warpedBuild.startup-redlineBuild.startup);
   const name=blood?'Redline  /  Blood':'Warped  /  Rust';
-  const label=timing?'Median time to a visible prompt':'Windows executable size';
+  const label=timing?'Median startup time':'Windows executable size';
   const lift=1-r(t,48.26,48.78);
   layer(()=>{
     c.translate(960,524);
     const z=.86+.14*enter;
     c.scale(z,z);c.globalAlpha=enter;
     if(timing&&lift<1){
-      crop(-850,-160,1700,320,()=>word('85 ms sooner',0,300*lift,192,white));
+      crop(-850,-160,1700,320,()=>word(saved+' ms less',0,300*lift,192,white));
     }
     word(label,0,-229,62,white,500);
     crop(-830,-165,1660,320,()=>{
@@ -283,7 +288,7 @@ function performance(t){
     }
     const width=1100*enter;
     box(-550,173,width,9,'#ffffff26');box(-550,173,width*lerp(1,ratio,p),9,blood?red:white);
-    word(timing&&lift<.5?'Windows  /  10 launches per build':name,0,260,49,white,500);
+    word(timing&&lift<.5?'Built-in timers  /  10 warm launches each':name,0,260,49,white,500);
   });
 }
 function finish(t){

@@ -4,6 +4,8 @@ Package {
     ffi: Ffi {
         symbols: ["redline_win_*", "redline_local_*"]
         windows: Link { c_sources: ["win_chrome.c"], libs: ["user32", "dwmapi"] }
+        macos: Link { c_sources: ["posix_chrome.c"] }
+        linux: Link { c_sources: ["posix_chrome.c"] }
     }
     caps: [.Env, .Fs, .Stdio, .Clock, .Process, .Net, .Random, .Scheduler]
     entry: "redline.main"
