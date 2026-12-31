@@ -17,19 +17,28 @@ priv struct BlockHit {
     is_cleared: bool, block_idx: u64, top: f32, bottom: f32
 }
 
+priv fn count_lines(text: str) -> u64 {
+    let b: [u8] = text
+    let n = 1u64
+    for i in 0..b.len() {
+        if b[i] == '\n' { n += 1 }
+    }
+    n
+}
+
 priv fn block_layout(s: redline.session.PaneSession,h: f32, compact: bool = false) -> BlockLayout {
     let pad = block_pad(compact)
     let m = s.pane.metrics
     let rows = s.pane.term.rows()
     let top = first_row(s)
     let alt = s.pane.term.is_alt_screen()
-    let positions = Vec.new<f32>()
+    let positions = Vec.with_capacity<f32>(rows)
     let spans = Vec.new<Span>()
     let header = !alt && s.cleared_block is .Some(_) && s.pane.term.viewport_offset() == 0
     let gap = pad+pad+1.0
     let y = if alt { m.pad_y } else { pad }
     if header {
-        if s.cleared_block is .Some(cb) { y += gap+cb.text.split("\n").len().to_f32()*m.cell_h }
+        if s.cleared_block is .Some(cb) { y += gap+count_lines(cb.text).to_f32()*m.cell_h }
     }
     let bounds = redline.blocks.boundaries_in_range(s.blocks,top,rows)
     let next = bounds.0
@@ -172,6 +181,60 @@ priv fn segmented(a: AppState,s: redline.session.PaneSession,layout: BlockLayout
             }
         }
     }
+    // Pass 1: emit block backgrounds and dividers behind a single terminal grid.
+    for span in layout.spans {
+        if span.bottom < 0.0 || span.top >= h { continue }
+        let r = span.first
+        let selected = !s.selected_cleared && span.index is .Some(_) && s.blocks.selected == span.index
+        let exit: Option<i32> = if span.index is .Some(i) { s.blocks.blocks[i].exit_code } else { .None }
+        let color = wash(t,exit,selected,bg)
+        let visible_top = span.top.max(0.0)
+        fill(mut v,"bg$r",0.0,visible_top,w,span.bottom-visible_top,color)
+        let selected_header = layout.header && r == 0 && s.selected_cleared
+        if span.top >= 1.0 && (r > 0 || layout.header) && (show_dividers || selected_header) {
+            let line_color = if selected_header { t.block_selected_divider } else { t.outline }
+            fill(mut v,"line$r",0.0,span.top-1.0,w,1.0,line_color)
+        }
+    }
+    // Pass 2: emit the terminal grid once and position rows via top-padding gaps.
+    let rows = layout.row_offsets.len()
+    let first_vis = 0u64
+    while first_vis < rows && layout.row_offsets[first_vis] < 0.0 { first_vis += 1 }
+    if first_vis < rows && layout.row_offsets[first_vis] < h {
+        let base_y = layout.row_offsets[first_vis]
+        let window = at(mut v,"term_window",0.0,base_y,w,h-base_y)
+        let clip = v.open_stack("clip",ui.Box.fill().with_style(v.style(ui.Style { clip_children: true })))
+        let stage = at(mut v,"stage",0.0,0.0,w,h-base_y)
+        let root = v.decl.id.len()
+        ui.terminal.view_pane(s.pane,mut v)
+        let grid = root+1
+        let grid_id = v.decl.id[root].child("term_grid")
+        while grid < v.decl.end[root].to_u64() && v.decl.id[grid] != grid_id {
+            grid = v.decl.end[grid].to_u64()
+        }
+        if grid < v.decl.end[root].to_u64() {
+            v.decl.pad[grid] = ui.Insets { left: m.pad_x,right: m.pad_x }
+            let node = grid+1
+            let grid_end = v.decl.end[grid].to_u64()
+            for r in 0..rows {
+                if node >= grid_end { break }
+                if r < first_vis || layout.row_offsets[r] >= h {
+                    v.decl.h[node] = .Fixed { pt: 0.0 }
+                } else if r > first_vis {
+                    let row_gap = layout.row_offsets[r] - (layout.row_offsets[r - 1] + m.cell_h)
+                    if row_gap > 0.01 {
+                        v.decl.pad[node] = ui.Insets { top: row_gap }
+                        v.decl.h[node] = .Fixed { pt: m.cell_h + row_gap }
+                    }
+                }
+                node = v.decl.end[node].to_u64()
+            }
+        }
+        v.end(move stage)
+        v.end(move clip)
+        v.end(move window)
+    }
+    // Pass 3: gutter mask and block action decorations on top of the grid.
     for span in layout.spans {
         if span.bottom < 0.0 || span.top >= h { continue }
         let r = span.first
@@ -188,43 +251,12 @@ priv fn segmented(a: AppState,s: redline.session.PaneSession,layout: BlockLayout
             bookmarked = s.blocks.blocks[i].bookmarked
         }
         let color = wash(t,exit,selected,bg)
-        let visible_top = span.top.max(0.0)
-        fill(mut v,"background",0.0,visible_top,w,span.bottom-visible_top,color)
-        let selected_header = layout.header && r == 0 && s.selected_cleared
-        if span.top >= 1.0 && (r > 0 || layout.header) && (show_dividers || selected_header) {
-            let line_color = if selected_header { t.block_selected_divider } else { t.outline }
-            fill(mut v,"line",0.0,span.top-1.0,w,1.0,line_color)
-        }
-        let first = r
-        while first < span.end && layout.row_offsets[first] < 0.0 { first += 1 }
-        let sy = if first < span.end { layout.row_offsets[first] } else { h }
-        let height = (span.end-first).to_f32()*m.cell_h
-        if sy+height > 0.0 && sy < h {
-            let window = at(mut v,"window",0.0,sy,w,height)
-            let clip = v.open_stack("clip",ui.Box.fill().with_style(v.style(ui.Style { clip_children: true })))
-            // Insets clamp negative offsets. Collapse preceding row boxes in this view only,
-            // leaving snapshot indices intact for the cursor, selection and hyperlinks.
-            let stage = at(mut v,"stage",0.0,0.0,w,h-sy)
-            let root = v.decl.id.len()
-            ui.terminal.view_pane(s.pane,mut v)
-            let grid = root+1
-            let grid_id = v.decl.id[root].child("term_grid")
-            while grid < v.decl.end[root].to_u64() && v.decl.id[grid] != grid_id {
-                grid = v.decl.end[grid].to_u64()
-            }
-            if grid < v.decl.end[root].to_u64() {
-                v.decl.pad[grid] = ui.Insets { left: m.pad_x,right: m.pad_x }
-                let node = grid+1
-                for j in 0..first {
-                    if node >= v.decl.end[grid].to_u64() { break }
-                    v.decl.h[node] = .Fixed { pt: 0.0 }
-                    node = v.decl.end[node].to_u64()
-                }
-            }
-            v.end(move stage)
-            v.end(move clip)
-            v.end(move window)
-            if m.pad_x >= 7.0 { fill(mut v,"gutter",0.0,sy,m.pad_x-2.0,height,color) }
+        if m.pad_x >= 7.0 {
+            let first = r
+            while first < span.end && layout.row_offsets[first] < 0.0 { first += 1 }
+            let sy = if first < span.end { layout.row_offsets[first] } else { h }
+            let height = (span.end-first).to_f32()*m.cell_h
+            if sy+height > 0.0 && sy < h { fill(mut v,"gutter",0.0,sy,m.pad_x-2.0,height,color) }
         }
         decorate(a,s.pane_id,false,bidx,ox,oy,w,span.top,span.bottom,exit,selected,bookmarked,done,mut v)
         v.end(move group)

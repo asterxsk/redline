@@ -14,3 +14,7 @@ pub extern service Native {
     fn local_ymd(@ptr mut out: [u8]) = "redline_local_ymd"
 }
 
+pub shareable extern service Wake {
+    fn wake() = "redline_win_wake"
+}
+

@@ -49,7 +49,16 @@ pub fn columns(mut c: CellCursor, line: str, lo: u64, hi: u64, method: ui.tokens
     (start, end.col)
 }
 
+priv fn is_ascii_slice(b: [u8]) -> bool {
+    for i in 0..b.len() {
+        if b[i] >= 128u8 { return false }
+    }
+    true
+}
+
 pub fn byte_at(line: str, col: u64, round_up: bool = false) -> u64 {
+    let b: [u8] = line
+    if is_ascii_slice(b) { return if col < b.len() { col } else { b.len() } }
     let c = CellCursor {}
     while c.byte < line.len() && c.col < col {
         let start = c.byte
@@ -60,6 +69,8 @@ pub fn byte_at(line: str, col: u64, round_up: bool = false) -> u64 {
 }
 
 priv fn column_at(line: str, at: u64) -> u64 {
+    let b: [u8] = line
+    if is_ascii_slice(b) { return if at < b.len() { at } else { b.len() } }
     ui.tokens.str_width_range_with(line, 0, at, .Unicode, 1)
 }
 
@@ -294,6 +305,103 @@ pub fn resolve_local_path(raw: str, cwd: str) -> str {
     normalize_path(joined, sep)
 }
 
+priv fn is_path_stop(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == '<' || b == '>' || b == '"' || b == '\''
+}
+
+priv fn is_trim_punct(b: u8) -> bool {
+    b == '.' || b == ',' || b == ')' || b == ']' || b == ';' || b == '}' || b == '!' || b == ':'
+}
+
+priv fn is_rel_seg_byte(b: u8) -> bool {
+    std.text.is_ascii_alnum(b) || b == '.' || b == '_' || b == '-'
+}
+
+priv fn is_ident_lead(b: u8) -> bool {
+    std.text.is_ascii_alpha(b) || b == '_'
+}
+
+priv fn match_rel_path(s: [u8]) -> bool {
+    // Strip optional :line or :line:col suffix before checking segments.
+    let end = s.len()
+    let stripped = 0u64
+    while stripped < 2 {
+        let c = end
+        while c > 0 && s[c - 1] >= '0' && s[c - 1] <= '9' { c -= 1 }
+        if c < end && c > 0 && s[c - 1] == ':' {
+            end = c - 1
+            stripped += 1
+        } else { break }
+    }
+    if end < 3 { return false }
+    let i = 0u64
+    let dot_prefixed = false
+    if s[0] == '.' {
+        if end >= 2 && (s[1] == '/' || s[1] == '\\') { dot_prefixed = true; i = 2 }
+        else if end >= 3 && s[1] == '.' && (s[2] == '/' || s[2] == '\\') { dot_prefixed = true; i = 3 }
+    }
+    let seg_count = 0u64
+    let first_start = i
+    let first_len = 0u64
+    let last_start = i
+    let last_len = 0u64
+    while i < end {
+        let seg_start = i
+        while i < end && is_rel_seg_byte(s[i]) { i += 1 }
+        let slen = i - seg_start
+        if slen == 0 { return false }
+        if seg_count == 0 { first_start = seg_start; first_len = slen }
+        last_start = seg_start
+        last_len = slen
+        seg_count += 1
+        if i < end {
+            if s[i] != '/' && s[i] != '\\' { return false }
+            i += 1
+            if i == end { return false }
+        }
+    }
+    if dot_prefixed { return seg_count >= 1 }
+    if seg_count < 2 { return false }
+    // Form 1: ends with .[A-Za-z][A-Za-z0-9]{0,15}
+    let dot = last_start + last_len
+    while dot > last_start {
+        dot -= 1
+        if s[dot] == '.' { break }
+    }
+    if dot > last_start && s[dot] == '.' {
+        let ext_len = (last_start + last_len) - (dot + 1)
+        if ext_len >= 1 && ext_len <= 16 && std.text.is_ascii_alpha(s[dot + 1]) {
+            let ok = for k in (dot + 2)..(last_start + last_len) {
+                if !std.text.is_ascii_alnum(s[k]) { break false }
+            } else { true }
+            if ok { return true }
+        }
+    }
+    // Form 3: first and last segments are >= 2 chars starting with [A-Za-z_]
+    first_len >= 2 && is_ident_lead(s[first_start]) && last_len >= 2 && is_ident_lead(s[last_start])
+}
+
+priv fn scan_path_at(line: str, at: u64) -> Option<(u64, u64)> {
+    let b: [u8] = line
+    if at >= b.len() || is_path_stop(b[at]) { return .None }
+    let lo = at
+    while lo > 0 && !is_path_stop(b[lo - 1]) { lo -= 1 }
+    let hi = at + 1
+    while hi < b.len() && !is_path_stop(b[hi]) { hi += 1 }
+    // Strip matching outer openers like '(' or '[' before checking link boundary.
+    while lo < at && (b[lo] == '(' || b[lo] == '[') { lo += 1 }
+    while hi > lo && is_trim_punct(b[hi - 1]) { hi -= 1 }
+    if at < lo || at >= hi || !is_link_boundary(line, lo) { return .None }
+    let slice = b[lo..hi]
+    // Absolute path: [A-Za-z]:[/\\]... or /...
+    if slice.len() >= 2 && slice[0] == '/' { return .Some((lo, hi)) }
+    if slice.len() >= 4 && std.text.is_ascii_alpha(slice[0]) && slice[1] == ':' && (slice[2] == '/' || slice[2] == '\\') {
+        return .Some((lo, hi))
+    }
+    if match_rel_path(slice) { return .Some((lo, hi)) }
+    .None
+}
+
 pub fn detect_clickable_link_span(line: str, col: u64, cwd: str = "", osc8_uri: Option<str> = .None) -> Option<LinkSpan> {
     if osc8_uri is .Some(uri) {
         if ui.terminal.is_safe_uri_scheme(uri) {
@@ -325,31 +433,12 @@ pub fn detect_clickable_link_span(line: str, col: u64, cwd: str = "", osc8_uri: 
     }
     if !line.contains("/") && !line.contains("\\") { return .None }
     // The VT detector requires a source location suffix on plain paths.
-    let path = r#"(?:[A-Za-z]:[/\\]|/)[^\s<>"']+"#
-    if token(line, at, path, true) is .Some(span) {
-        if is_link_boundary(line, span.0) {
-            return .Some(LinkSpan {
-                start_col: column_at(line, span.0),
-                end_col: column_at(line, span.1),
-                target: line[span.0..span.1].clone(),
-            })
-        }
-    }
-    let rel_patterns = [
-        r#"(?:\.{1,2}[/\\])?(?:[A-Za-z0-9._-]+[/\\])+[A-Za-z0-9._-]+\.[A-Za-z][A-Za-z0-9]{0,15}(?::[0-9]+(?::[0-9]+)?)?"#,
-        r#"\.{1,2}[/\\](?:[A-Za-z0-9._-]+[/\\])*[A-Za-z0-9._-]+(?::[0-9]+(?::[0-9]+)?)?"#,
-        r#"[A-Za-z_][A-Za-z0-9._-]+[/\\](?:[A-Za-z0-9._-]+[/\\])*[A-Za-z_][A-Za-z0-9._-]+(?::[0-9]+(?::[0-9]+)?)?"#,
-    ]
-    for pattern in rel_patterns {
-        if token(line, at, pattern, true) is .Some(span) {
-            if is_link_boundary(line, span.0) {
-                return .Some(LinkSpan {
-                    start_col: column_at(line, span.0),
-                    end_col: column_at(line, span.1),
-                    target: line[span.0..span.1].clone(),
-                })
-            }
-        }
+    if scan_path_at(line, at) is .Some(span) {
+        return .Some(LinkSpan {
+            start_col: column_at(line, span.0),
+            end_col: column_at(line, span.1),
+            target: line[span.0..span.1].clone(),
+        })
     }
     .None
 }

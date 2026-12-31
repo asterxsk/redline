@@ -70,8 +70,23 @@ pub fn mask(id: IconId) -> Vec<u8> {
     pixels
 }
 
+/// Straight-alpha sRGB RGBA8 for ui.Window.upload_image from a decoded coverage mask.
+pub fn tint_mask_into(coverage: [u8], color: ui.Color, mut out: Vec<u8>) {
+    let r = ui.linear_to_srgb_u8(color.r)
+    let g = ui.linear_to_srgb_u8(color.g)
+    let b = ui.linear_to_srgb_u8(color.b)
+    let alpha = (std.f32.clamp(color.a, 0.0, 1.0) * 255.0 + 0.5).to_u8().to_u64()
+    out.clear()
+    for i in 0..coverage.len() {
+        out.push(r)
+        out.push(g)
+        out.push(b)
+        out.push(((coverage[i].to_u64() * alpha + 127) / 255).to_u8())
+    }
+}
+
 /// Straight-alpha sRGB RGBA8 for ui.Window.upload_image.
-pub fn tint_rgb_rgba(id: IconId, r: u8, g: u8, b: u8, alpha: u8) -> Vec<u8> {
+priv fn tint_rgb_rgba(id: IconId, r: u8, g: u8, b: u8, alpha: u8) -> Vec<u8> {
     let coverage = mask(id)
     let rgba = Vec.with_capacity<u8>(coverage.len() * 4)
     for i in 0..coverage.len() {
@@ -83,11 +98,8 @@ pub fn tint_rgb_rgba(id: IconId, r: u8, g: u8, b: u8, alpha: u8) -> Vec<u8> {
     rgba
 }
 
-pub fn tint_color_rgba(id: IconId, color: ui.Color) -> Vec<u8> {
-    tint_rgb_rgba(id, ui.linear_to_srgb_u8(color.r), ui.linear_to_srgb_u8(color.g),
-        ui.linear_to_srgb_u8(color.b), (std.f32.clamp(color.a, 0.0, 1.0) * 255.0 + 0.5).to_u8())
-}
-
-pub fn tint_rgba(id: IconId, color: ui.Color) -> Vec<u8> {
-    tint_color_rgba(id, color)
+priv fn tint_rgba(id: IconId, color: ui.Color) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(ICON_SIZE * ICON_SIZE * 4)
+    tint_mask_into(mask(id).view_of(), color, mut out)
+    out
 }

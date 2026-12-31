@@ -26,7 +26,7 @@ try {
             $env:LIB = "$sdk\crt\lib\x64;$sdk\sdk\lib\ucrt\x64;$sdk\sdk\lib\um\x64"
         }
         Write-Host "Building Redline $AppVersion..."
-        cmd /c "blood build 2>&1"
+        cmd /c "blood build --opt 3 --lto full 2>&1"
         if ($LASTEXITCODE -ne 0) { throw "blood build failed with exit code $LASTEXITCODE" }
     }
 

@@ -110,11 +110,12 @@ priv fn card(mut v: ui.View<u8>,key: str,x: f32,y: f32,w: f32,h: f32,bg: ui.Colo
     v.end(move g)
 }
 
-priv fn icon(mut v: ui.View<u8>,key: str,x: f32,y: f32,size: f32,images: Vec<ui.ImageId>,id: redline.icons.IconId) {
+priv fn icon(mut v: ui.View<u8>,key: str,x: f32,y: f32,size: f32,images: Vec<Option<ui.ImageId>>,id: redline.icons.IconId) {
     let slot = icon_slot(id)
     if slot >= images.len() { return }
+    let .Some(img) = images[slot] else { return }
     let g = at(mut v,key,x,y,size,size)
-    v.image("image",ui.Size { w: size,h: size },images[slot])
+    v.image("image",ui.Size { w: size,h: size },img)
     v.end(move g)
 }
 
@@ -200,8 +201,8 @@ priv fn tabs(a: AppState,mut v: ui.View<u8>) {
             let tab_bg = if on && hover { t.surface_2 } else if on { t.surface_1 } else { t.bg.mix_srgb(t.text,0.08) }
             fill(mut v,"tabbg$i",x,0.0,w,34.0,tab_bg)
         }
-        if redline.layout.group_for_tab(a.layout, i) is .Some(grp) {
-            fill(mut v,"grp$i",x+1.0,0.0,(w-2.0).max(0.0),2.0,group_accent_color(grp.color_idx))
+        if redline.layout.group_color_for_tab(a.layout, i) is .Some(cidx) {
+            fill(mut v,"grp$i",x+1.0,0.0,(w-2.0).max(0.0),2.0,group_accent_color(cidx))
         }
         let edge = if on { t.fg_overlay_4 } else if hover { t.fg_overlay_4.with_alpha(0.75) } else { t.surface_3 }
         if i == p.first { fill(mut v,"tabstart",x,0.0,1.0,34.0,edge) }
@@ -335,7 +336,7 @@ priv fn files(a: AppState,mut v: ui.View<u8>) {
         label(mut v,"side$i",sx+16.0,y+4.0,(width-12.0).max(0.0),rows[i].text,if header { t.text_sub } else { t.text_main },if header { 11.0 } else { 13.0 },if header { a.ui_semibold_face } else { a.ui_face })
     }
     if !a.config.sidebar.show_files { return }
-    let top = files_list_y(a)
+    let top = 65.0 + rows.len().to_f32() * SIDEBAR_ROW_H
     let by = top-25.0
     button_icon(a,mut v,"parent",sx+sw-83.0,by,.ChevronUp,16.0)
     button_icon(a,mut v,"refresh",sx+sw-59.0,by,.Refresh,16.0)
@@ -606,24 +607,26 @@ priv fn overlays(show_tooltip: bool,layout: BlockLayout,s: redline.session.PaneS
     let top = first_row(s)
     let m = s.pane.metrics
     let rows = s.pane.term.rows()
-    for i in 0..rows {
-        let row = top+i
-        let y = layout.row_offsets[i]
-        if y < 0.0 || y >= h { continue }
-        if s.rect_sel is .Some(r) {
-            if r.row_span(row,s.pane.term.cols()) is .Some(span) {
-                fill(mut v,"rect$i",m.pad_x+span.0.to_f32()*m.cell_w,y,(span.1-span.0).to_f32()*m.cell_w,m.cell_h,t.selection_bg)
+    if s.rect_sel is .Some(_) || s.find.open {
+        for i in 0..rows {
+            let row = top+i
+            let y = layout.row_offsets[i]
+            if y < 0.0 || y >= h { continue }
+            if s.rect_sel is .Some(r) {
+                if r.row_span(row,s.pane.term.cols()) is .Some(span) {
+                    fill(mut v,"rect$i",m.pad_x+span.0.to_f32()*m.cell_w,y,(span.1-span.0).to_f32()*m.cell_w,m.cell_h,t.selection_bg)
+                }
             }
-        }
-        if s.find.open {
-            for hit in redline.find.matches_on_row(s.find,row) {
-                let color = if hit.2 { t.find_active_bg } else { t.find_match_bg }
-                let hx = m.pad_x+hit.0.to_f32()*m.cell_w
-                let hw = (hit.1-hit.0).to_f32()*m.cell_w
-                fill(mut v,"hit$i-${hit.0}",hx,y,hw,m.cell_h,color)
-                if hit.2 {
-                    let bar = ui.terminal.srgb_to_ui(if t.bg.r > 0.5 { vt.Rgb.new(200u8, 90u8, 0u8) } else { vt.Rgb.new(255u8, 158u8, 44u8) }, 1.0)
-                    fill(mut v,"hitbar$i-${hit.0}",hx,y+m.cell_h-2.0,hw,2.0,bar)
+            if s.find.open {
+                for hit in redline.find.matches_on_row(s.find,row) {
+                    let color = if hit.2 { t.find_active_bg } else { t.find_match_bg }
+                    let hx = m.pad_x+hit.0.to_f32()*m.cell_w
+                    let hw = (hit.1-hit.0).to_f32()*m.cell_w
+                    fill(mut v,"hit$i-${hit.0}",hx,y,hw,m.cell_h,color)
+                    if hit.2 {
+                        let bar = ui.terminal.srgb_to_ui(if t.bg.r > 0.5 { vt.Rgb.new(200u8, 90u8, 0u8) } else { vt.Rgb.new(255u8, 158u8, 44u8) }, 1.0)
+                        fill(mut v,"hitbar$i-${hit.0}",hx,y+m.cell_h-2.0,hw,2.0,bar)
+                    }
                 }
             }
         }

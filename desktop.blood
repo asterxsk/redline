@@ -57,7 +57,7 @@ priv fn sidebar_interactive(a: AppState) -> bool {
         if !(rows[i].item is .Header) && over(a, sx + 10.0, y, width, SIDEBAR_ROW_H) { return true }
     }
     if !a.config.sidebar.show_files { return false }
-    let top = files_list_y(a)
+    let top = 65.0 + rows.len().to_f32() * SIDEBAR_ROW_H
     let by = top - 25.0
     if over(a, sx + sw - 83.0, by, 72.0, 24.0) { return true }
     if !a.tree.entries.is_empty() && over(a, sx + 10.0, by, (sw - 93.0).max(0.0), 25.0) { return true }
@@ -150,7 +150,7 @@ pub fn persist_config(mut a: AppState) -> bool needs { std.sys.Fs } {
     false
 }
 
-priv fn desktop(mut a: AppState, mut win: ui.Window, save_cfg: bool) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Stdio, std.sys.Fs } {
+priv fn desktop(mut a: AppState, mut win: ui.Window, save_cfg: bool, check_ui: bool) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Stdio, std.sys.Fs } {
     if a.paste_requested {
         a.paste_requested = false
         if win.clipboard_read() is .Some(text) { paste(mut a, text) }
@@ -170,15 +170,17 @@ priv fn desktop(mut a: AppState, mut win: ui.Window, save_cfg: bool) needs { ui.
             a.resize_dirty = false
         }
     }
-    let next_title = window_title(a)
-    if next_title != a.window_title_cache {
-        let _ = win.set_title(next_title)
-        a.window_title_cache = next_title
-    }
-    let next_cursor = desired_cursor(a)
-    if next_cursor != a.current_cursor {
-        let _ = win.set_cursor(next_cursor)
-        a.current_cursor = next_cursor
+    if check_ui {
+        let next_title = window_title(a)
+        if next_title != a.window_title_cache {
+            let _ = win.set_title(next_title)
+            a.window_title_cache = next_title
+        }
+        let next_cursor = desired_cursor(a)
+        if next_cursor != a.current_cursor {
+            let _ = win.set_cursor(next_cursor)
+            a.current_cursor = next_cursor
+        }
     }
     open_links(mut a)
 }
@@ -197,20 +199,29 @@ priv fn open_links(mut a: AppState) needs { ui.desktop.Host, std.sys.Stdio } {
     }
 }
 
-priv fn update(mut a: AppState,now: u64) needs { pty.PtySys, std.os.Libc } {
+priv fn is_visible_pane(visible: [redline.layout.PaneRect], id: u64) -> bool {
+    for r in visible {
+        if r.pane_id == id { return true }
+    }
+    false
+}
+
+priv fn update(mut a: AppState,now: u64) -> (bool, bool) needs { pty.PtySys, std.os.Libc } {
+    let visible = rects(a)
+    let any_more = false
+    let any_dirty = false
     for i in 0..a.sessions.len() {
-        a.sessions[i].blocks.clock = a.clock_text.clone()
-        redline.session.poll(mut a.sessions[i],now)
+        let vis = is_visible_pane(visible.view_of(), a.sessions[i].pane_id)
+        if redline.session.poll(mut a.sessions[i], now, vis) { any_more = true }
         if a.sessions[i].exited && a.sessions[i].pty_handle is .Some(_) {
             redline.session.shutdown(mut a.sessions[i])
             a.sessions[i].title = "Shell exited"
             a.dirty = true
         }
-        if a.sessions[i].pane.dirty { a.dirty = true }
+        if a.sessions[i].pane.dirty { a.dirty = true; any_dirty = true }
     }
     if a.toast_until > 0 && now >= a.toast_until { a.toast_until = 0; a.dirty = true }
-    if !a.dirty { return }
-    let visible = rects(a)
+    if !a.dirty { return (any_more, any_dirty) }
     for r in visible {
         let i = index(a,r.pane_id)
         a.sessions[i].pane.mono_face = a.mono_face
@@ -236,6 +247,7 @@ priv fn update(mut a: AppState,now: u64) needs { pty.PtySys, std.os.Libc } {
             redline.session.resize(mut a.sessions[i],pw,height,now)
         }
     }
+    (any_more, any_dirty)
 }
 
 priv fn read_ime(win: ui.Window,ev: ui.engine.HostEvent) -> str needs { ui.WindowHost } {
@@ -260,31 +272,145 @@ priv fn font_family(name: str) -> str {
     name.clone()
 }
 
-priv fn reload_chrome_icons(mut a: AppState, mut win: ui.Window) needs { ui.WindowHost } {
-    a.icons.main.clear()
-    a.icons.sub.clear()
-    a.icons.indicator.clear()
-    let ids: Vec<redline.icons.IconId> = [
+priv fn all_icon_ids() -> Vec<redline.icons.IconId> {
+    [
         .LayoutLeft, .PowerShell, .Terminal, .Plus, .Close, .Folder, .File, .GitBranch,
         .Clock, .ChevronDown, .ChevronRight, .ChevronUp, .Refresh, .LinkHorizontal,
         .Maximize, .Copy, .Settings, .DotsVertical, .GitBash, .Worktree, .Layers, .Bookmark
     ]
-    for id in ids {
-        a.icons.main.push(win.upload_image(redline.icons.tint_rgba(id,a.theme.text_main).view_of(),32,32))
-        a.icons.sub.push(win.upload_image(redline.icons.tint_rgba(id,a.theme.text_sub).view_of(),32,32))
-        a.icons.indicator.push(win.upload_image(redline.icons.tint_rgba(id,if id == .LinkHorizontal { a.theme.sync_color } else if id == .Maximize { a.theme.text_main } else { a.theme.fg_overlay_5 }).view_of(),32,32))
+}
+
+priv fn needs_indicator_icon(id: redline.icons.IconId) -> bool {
+    id == .PowerShell || id == .Terminal || id == .GitBash || id == .LinkHorizontal || id == .Maximize || id == .Settings
+}
+
+priv fn indicator_color(t: redline.theme.RedlineTheme, id: redline.icons.IconId) -> ui.Color {
+    if id == .LinkHorizontal { t.sync_color }
+    else if id == .Maximize { t.text_main }
+    else { t.fg_overlay_5 }
+}
+
+priv fn reset_icon_slots(mut a: AppState) {
+    a.icons.main.clear()
+    a.icons.sub.clear()
+    a.icons.indicator.clear()
+    for _ in 0..22 {
+        a.icons.main.push(.None)
+        a.icons.sub.push(.None)
+        a.icons.indicator.push(.None)
     }
-    a.icons.gear_active = .Some(win.upload_image(redline.icons.tint_rgba(.Settings, a.theme.gear_active_fg).view_of(), 32, 32))
-    a.icons.bookmark_accent = .Some(win.upload_image(redline.icons.tint_rgba(.Bookmark, a.theme.accent).view_of(), 32, 32))
+    a.icons.gear_active = .None
+    a.icons.bookmark_accent = .None
+    a.icons.complete = false
+}
+
+priv fn upload_icon_variant(mut win: ui.Window, coverage: [u8], color: ui.Color, mut scratch: Vec<u8>) -> ui.ImageId needs { ui.WindowHost } {
+    redline.icons.tint_mask_into(coverage, color, mut scratch)
+    win.upload_image(scratch.view_of(), 32, 32)
+}
+
+priv fn load_startup_icons(mut a: AppState, mut win: ui.Window, tab_ic: redline.icons.IconId) needs { ui.WindowHost } {
+    reset_icon_slots(mut a)
+    let scratch = Vec.with_capacity<u8>(4096)
+    let t = a.theme
+    // Frame 1 only needs icons visible in the initial tab bar, bottom bar, and optional sidebar.
+    if a.config.sidebar.enabled {
+        let cov = redline.icons.mask(.LayoutLeft)
+        let s = icon_slot(.LayoutLeft)
+        if a.sidebar_open { a.icons.main[s] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_main, mut scratch)) }
+        else { a.icons.sub[s] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_sub, mut scratch)) }
+    }
+    if a.config.appearance.show_tab_indicators {
+        let cov = redline.icons.mask(tab_ic)
+        a.icons.indicator[icon_slot(tab_ic)] = .Some(upload_icon_variant(mut win, cov.view_of(), indicator_color(t, tab_ic), mut scratch))
+    }
+    for id in [redline.icons.IconId.Plus, .ChevronDown, .Settings] {
+        let cov = redline.icons.mask(id)
+        let s = icon_slot(id)
+        a.icons.sub[s] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_sub, mut scratch))
+        if a.sidebar_open && id == .ChevronDown {
+            a.icons.main[s] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_main, mut scratch))
+        }
+    }
+    if a.config.bottom_bar.visible {
+        let bar = a.config.bottom_bar
+        if bar.show_cwd {
+            let cov = redline.icons.mask(.Folder)
+            a.icons.main[icon_slot(.Folder)] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_main, mut scratch))
+        }
+        if bar.show_git_branch && a.git_info is .Some(_) {
+            let cov = redline.icons.mask(.GitBranch)
+            a.icons.main[icon_slot(.GitBranch)] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_main, mut scratch))
+        }
+        if bar.show_clock || bar.show_date {
+            let cov = redline.icons.mask(.Clock)
+            a.icons.sub[icon_slot(.Clock)] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_sub, mut scratch))
+        }
+        if bar.show_shell {
+            let s = icon_slot(tab_ic)
+            if a.icons.main[s] is .None {
+                let cov = redline.icons.mask(tab_ic)
+                a.icons.main[s] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_main, mut scratch))
+            }
+        }
+        if bar.show_user {
+            let s = icon_slot(.Terminal)
+            if a.icons.sub[s] is .None {
+                let cov = redline.icons.mask(.Terminal)
+                a.icons.sub[s] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_sub, mut scratch))
+            }
+        }
+        if bar.show_host || bar.show_pane_count {
+            let cov = redline.icons.mask(.Layers)
+            a.icons.sub[icon_slot(.Layers)] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_sub, mut scratch))
+        }
+    }
+    if a.sidebar_open && a.config.sidebar.show_files {
+        for id in [redline.icons.IconId.ChevronUp, .Refresh, .Close, .File, .ChevronRight, .Folder] {
+            let s = icon_slot(id)
+            let cov = redline.icons.mask(id)
+            if a.icons.sub[s] is .None {
+                a.icons.sub[s] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_sub, mut scratch))
+            }
+            if (id == .Folder || id == .ChevronRight) && a.icons.main[s] is .None {
+                a.icons.main[s] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_main, mut scratch))
+            }
+        }
+    }
     a.theme_reload_icons = false
 }
 
-priv fn load_chrome(mut a: AppState,mut win: ui.Window) needs { ui.WindowHost } {
-    if win.font(ui.FACE_USER+4u8,"Segoe UI",0u8) { a.ui_face = ui.FACE_USER+4u8 }
-    a.ui_semibold_face = if win.font(ui.FACE_USER+5u8,"Segoe UI",2u8) { ui.FACE_USER+5u8 } else { a.ui_face }
-    if win.font(ui.FACE_USER+6u8,"Segoe Fluent Icons",0u8) || win.font(ui.FACE_USER+6u8,"Segoe MDL2 Assets",0u8) {
-        a.symbol_face = ui.FACE_USER+6u8
+priv fn finish_chrome_icons(mut a: AppState, mut win: ui.Window) needs { ui.WindowHost } {
+    if a.icons.complete { return }
+    if a.icons.main.len() < 22 { reset_icon_slots(mut a) }
+    let scratch = Vec.with_capacity<u8>(4096)
+    let t = a.theme
+    for id in all_icon_ids() {
+        let s = icon_slot(id)
+        let need_main = a.icons.main[s] is .None
+        let need_sub = a.icons.sub[s] is .None
+        let need_ind = needs_indicator_icon(id) && a.icons.indicator[s] is .None
+        let need_gear = id == .Settings && a.icons.gear_active is .None
+        let need_bm = id == .Bookmark && a.icons.bookmark_accent is .None
+        if !need_main && !need_sub && !need_ind && !need_gear && !need_bm { continue }
+        let cov = redline.icons.mask(id)
+        if need_main { a.icons.main[s] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_main, mut scratch)) }
+        if need_sub { a.icons.sub[s] = .Some(upload_icon_variant(mut win, cov.view_of(), t.text_sub, mut scratch)) }
+        if need_ind { a.icons.indicator[s] = .Some(upload_icon_variant(mut win, cov.view_of(), indicator_color(t, id), mut scratch)) }
+        if need_gear { a.icons.gear_active = .Some(upload_icon_variant(mut win, cov.view_of(), t.gear_active_fg, mut scratch)) }
+        if need_bm { a.icons.bookmark_accent = .Some(upload_icon_variant(mut win, cov.view_of(), t.accent, mut scratch)) }
     }
+    a.icons.complete = true
+    a.theme_reload_icons = false
+}
+
+priv fn reload_chrome_icons(mut a: AppState, mut win: ui.Window) needs { ui.WindowHost } {
+    reset_icon_slots(mut a)
+    finish_chrome_icons(mut a, mut win)
+}
+
+priv fn load_shortcut_widths(mut a: AppState, mut win: ui.Window) needs { ui.WindowHost } {
+    if a.deferred_shortcuts_loaded { return }
     a.shortcut_widths.clear()
     let shortcuts: Vec<str> = [
         "Ctrl Shift T", "Ctrl Alt T", "Ctrl ,", "Ctrl Shift C",
@@ -294,7 +420,15 @@ priv fn load_chrome(mut a: AppState,mut win: ui.Window) needs { ui.WindowHost } 
     for sc in shortcuts {
         a.shortcut_widths.push((sc.clone(), win.measure_text(sc, 11.0, a.ui_face, "")))
     }
-    reload_chrome_icons(mut a, mut win)
+    a.deferred_shortcuts_loaded = true
+}
+
+priv fn load_chrome_fonts(mut a: AppState, mut win: ui.Window) needs { ui.WindowHost } {
+    if win.font(ui.FACE_USER+4u8,"Segoe UI",0u8) { a.ui_face = ui.FACE_USER+4u8 }
+    a.ui_semibold_face = if win.font(ui.FACE_USER+5u8,"Segoe UI",2u8) { ui.FACE_USER+5u8 } else { a.ui_face }
+    if win.font(ui.FACE_USER+6u8,"Segoe Fluent Icons",0u8) || win.font(ui.FACE_USER+6u8,"Segoe MDL2 Assets",0u8) {
+        a.symbol_face = ui.FACE_USER+6u8
+    }
 }
 
 priv fn measure_chip(mut win: ui.Window,text: str,size: f32,face: u8,space: f32) -> f32 needs { ui.WindowHost } {
@@ -305,28 +439,53 @@ priv fn measure_chip(mut win: ui.Window,text: str,size: f32,face: u8,space: f32)
 priv fn measure_chrome(mut a: AppState,mut win: ui.Window) needs { ui.WindowHost } {
     let p = tab_strip(a)
     let overflow = p.first > 0 || p.end < a.layout.tabs.len()
+    let titles = Vec.new<str>()
+    let sig = "${a.width}|${a.font_size}|${sidebar_w(a)}|${p.first}|${p.end}|"
+    for i in 0..p.end {
+        if i < p.first {
+            titles.push("")
+        } else {
+            let t = tab_display_title(a,i,overflow)
+            sig.push(t)
+            sig.push("|")
+            titles.push(t)
+        }
+    }
+    let bar = a.config.bottom_bar
+    let clock_s = if bar.visible && bar.show_clock { clock_display_text(a) } else { "" }
+    let date_s = if bar.visible && bar.show_date { a.date_text.clone() } else { "" }
+    let pane_s = if bar.visible && bar.show_pane_count { pane_info_text(a) } else { "" }
+    let cwd_s = if bar.visible && bar.show_cwd { folder_name(a) } else { "" }
+    let git_s = if bar.visible && bar.show_git_branch {
+        if a.git_info is .Some(info) { redline.git.label_with_dirty(info,bar.show_git_dirty) } else { "" }
+    } else { "" }
+    let shell_s = if bar.visible && bar.show_shell { shell_chip(a).1 } else { "" }
+    let user_s = if bar.visible && bar.show_user { a.username_text.clone() } else { "" }
+    let host_s = if bar.visible && bar.show_host { a.hostname_text.clone() } else { "" }
+    sig.push("${bar.visible}|$clock_s|$date_s|$pane_s|$cwd_s|$git_s|$shell_s|$user_s|$host_s")
+    if sig == a.chrome_measure_sig && a.title_widths.len() == p.end { return }
+    a.chrome_measure_sig = sig
     a.title_widths.clear()
     for i in 0..p.end {
-        a.title_widths.push(if i < p.first { 0.0 } else { win.measure_text(tab_display_title(a,i,overflow),TAB_FONT_SIZE,a.ui_face,"") })
+        a.title_widths.push(if i < p.first { 0.0 } else { win.measure_text(titles[i],TAB_FONT_SIZE,a.ui_face,"") })
     }
     let size = (a.font_size-1.0).max(10.0)
-    let bar = a.config.bottom_bar
     let space = if bar.visible { (term_w(a)-24.0).max(0.0) } else { 0.0 }
-    a.clock_width = if bar.show_clock { measure_chip(mut win,clock_display_text(a),size,a.ui_semibold_face,space) } else { 0.0 }
+    a.clock_width = if !clock_s.is_empty() { measure_chip(mut win,clock_s,size,a.ui_semibold_face,space) } else { 0.0 }
     space -= chip_advance(a.clock_width)
-    a.date_chip_width = if bar.show_date && !a.date_text.is_empty() { measure_chip(mut win,a.date_text,size,a.ui_semibold_face,space) } else { 0.0 }
+    a.date_chip_width = if !date_s.is_empty() { measure_chip(mut win,date_s,size,a.ui_semibold_face,space) } else { 0.0 }
     space -= chip_advance(a.date_chip_width)
-    a.pane_chip_width = if bar.show_pane_count { measure_chip(mut win,pane_info_text(a),size,a.ui_semibold_face,space) } else { 0.0 }
+    a.pane_chip_width = if !pane_s.is_empty() { measure_chip(mut win,pane_s,size,a.ui_semibold_face,space) } else { 0.0 }
     space -= chip_advance(a.pane_chip_width)
-    a.cwd_width = if bar.show_cwd { measure_chip(mut win,folder_name(a),size,a.ui_semibold_face,space) } else { 0.0 }
+    a.cwd_width = if !cwd_s.is_empty() { measure_chip(mut win,cwd_s,size,a.ui_semibold_face,space) } else { 0.0 }
     space -= chip_advance(a.cwd_width)
-    a.git_width = if bar.show_git_branch && a.git_info is .Some(info) { measure_chip(mut win,redline.git.label_with_dirty(info,bar.show_git_dirty),size,a.ui_semibold_face,space) } else { 0.0 }
+    a.git_width = if !git_s.is_empty() { measure_chip(mut win,git_s,size,a.ui_semibold_face,space) } else { 0.0 }
     space -= chip_advance(a.git_width)
-    a.shell_chip_width = if bar.show_shell { measure_chip(mut win,shell_chip(a).1,size,a.ui_semibold_face,space) } else { 0.0 }
+    a.shell_chip_width = if !shell_s.is_empty() { measure_chip(mut win,shell_s,size,a.ui_semibold_face,space) } else { 0.0 }
     space -= chip_advance(a.shell_chip_width)
-    a.user_chip_width = if bar.show_user && !a.username_text.is_empty() { measure_chip(mut win,a.username_text,size,a.ui_semibold_face,space) } else { 0.0 }
+    a.user_chip_width = if !user_s.is_empty() { measure_chip(mut win,user_s,size,a.ui_semibold_face,space) } else { 0.0 }
     space -= chip_advance(a.user_chip_width)
-    a.host_chip_width = if bar.show_host && !a.hostname_text.is_empty() { measure_chip(mut win,a.hostname_text,size,a.ui_semibold_face,space) } else { 0.0 }
+    a.host_chip_width = if !host_s.is_empty() { measure_chip(mut win,host_s,size,a.ui_semibold_face,space) } else { 0.0 }
 }
 
 priv fn update_tree(mut a: AppState,cwd: str) needs { std.sys.Fs, pty.PtySys, std.os.Libc } {
@@ -364,21 +523,19 @@ priv fn local_date() -> str needs { redline.winchrome.Native } {
     std.text.from_utf8_slice(bytes) ?? ""
 }
 
-priv fn load_terminal_font(mut a: AppState,mut win: ui.Window) needs { ui.WindowHost } {
+priv fn load_terminal_font_fast(mut a: AppState, mut win: ui.Window) needs { ui.WindowHost } {
     a.font_reload_request = false
+    a.deferred_fonts_loaded = false
+    a.term_font_family = ""
     a.dirty = true
     for family in [font_family(a.config.appearance.font_name),"JetBrainsMono NFM","JetBrainsMono NF",
                    "FiraCode Nerd Font Mono","Cascadia Mono","Consolas"] {
         if win.font(ui.FACE_USER,family,0u8) {
             a.mono_face = ui.FACE_USER
-            a.bold_face = if win.font(ui.FACE_USER+1u8,family,3u8) { ui.FACE_USER+1u8 } else { a.mono_face }
-            let compact = family.replace(" ","")
-            a.italic_face = if win.font(ui.FACE_USER+2u8,"$compact-Italic",0u8) { ui.FACE_USER+2u8 }
-                else if win.font(ui.FACE_USER+2u8,"$family-Italic",0u8) { ui.FACE_USER+2u8 }
-                else { a.mono_face }
-            a.bold_italic_face = if win.font(ui.FACE_USER+3u8,"$compact-BoldItalic",0u8) { ui.FACE_USER+3u8 }
-                else if win.font(ui.FACE_USER+3u8,"$family-BoldItalic",0u8) { ui.FACE_USER+3u8 }
-                else { a.bold_face }
+            a.bold_face = a.mono_face
+            a.italic_face = a.mono_face
+            a.bold_italic_face = a.mono_face
+            a.term_font_family = family.clone()
             let probe = win.measure_text("MMMMMMMMMM",a.font_size,a.mono_face,"")
             if probe > 0.0 && a.font_size > 0.0 {
                 let ratio = probe / (10.0 * a.font_size)
@@ -393,44 +550,188 @@ priv fn load_terminal_font(mut a: AppState,mut win: ui.Window) needs { ui.Window
     }
 }
 
-pub fn run(cfg: redline.config.RedlineConfig,cli: redline.config.CliArgs,config_path: Option<str>,start: u64,options: RunOptions) -> u8
-    needs { redline.winchrome.Native, std.sys.FsSys, std.sys.Threads, std.sys.Process, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
-    let win = ui.Window.open(cfg.window.width,cfg.window.height,"Redline",if cli.theme.unwrap_or(cfg.appearance.theme) == .Dark { .Dark } else { .Light },.Standard {})
-    if !win.is_open() { std.sys.Stdio.eprintln("Unable to open Redline"); return 1u8 }
-    if !redline.winchrome.Native.attach() { win.close(); return 1u8 }
-    let a = new(cfg,cli,true,start)
-    if a.home_dir.is_empty() { a.home_dir = redline.config.default_home_dir().replace("\\","/") }
-    if a.sessions[0].cwd.is_empty() { a.sessions[0].cwd = a.home_dir.clone() }
-    a.sessions[0].cwd = a.sessions[0].cwd.replace("\\","/")
-    a.sessions[0].blocks.cwd = a.sessions[0].cwd.clone()
-    a.shells = redline.shells.detect_installed_shells()
-    if redline.config.launch_configs_dir() is .Some(dir) {
-        a.launch_configs = redline.config.load_launch_configs_in(dir)
+priv fn load_font_file_or_name(mut win: ui.Window, face: u8, family: str, suffix: str) -> bool needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
+    let compact = family.replace(" ","")
+    if std.os.target_os() == 2u8 {
+        let local = std.sys.Env.var("LOCALAPPDATA").unwrap_or("")
+        let root = std.sys.Env.var("SystemRoot").unwrap_or("C:\\Windows")
+        let dirs: Vec<str> = if local.is_empty() { ["$root\\Fonts"] } else { ["$local\\Microsoft\\Windows\\Fonts", "$root\\Fonts"] }
+        let stems: Vec<str> = if family == "JetBrainsMono NFM" {
+            ["JetBrainsMonoNerdFontMono-$suffix.ttf", "$compact-$suffix.ttf"]
+        } else if family == "JetBrainsMono NF" {
+            ["JetBrainsMonoNerdFont-$suffix.ttf", "$compact-$suffix.ttf"]
+        } else if family == "JetBrainsMono NFP" {
+            ["JetBrainsMonoNerdFontPropo-$suffix.ttf", "$compact-$suffix.ttf"]
+        } else {
+            ["$compact-$suffix.ttf"]
+        }
+        for dir in dirs {
+            for stem in stems {
+                let path = "$dir\\$stem"
+                let exists = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+                if exists && win.font(face, path, 0u8) { return true }
+            }
+        }
     }
-    load_chrome(mut a,mut win)
-    let last_clock = 0u64
-    let git_dir = ""
-    let git_job = Vec.new_linear<std.sys.Thread<(str,Option<redline.git.GitInfo>)>>()
-    let next_git = 0u64
-    a.config_path = config_path.clone()
-    // DirectWrite reserves built-in slots, so bind the terminal to user faces.
-    load_terminal_font(mut a,mut win)
+    win.font(face, "$compact-$suffix", 0u8) || win.font(face, "$family-$suffix", 0u8)
+}
+
+priv fn finish_terminal_font_styles(mut a: AppState, mut win: ui.Window) needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
+    if a.deferred_fonts_loaded { return }
+    a.deferred_fonts_loaded = true
+    if a.term_font_family.is_empty() { return }
+    let family = a.term_font_family.clone()
+    a.bold_face = if win.font(ui.FACE_USER+1u8, family, 3u8) { ui.FACE_USER+1u8 } else { a.mono_face }
+    a.italic_face = if load_font_file_or_name(mut win, ui.FACE_USER+2u8, family, "Italic") { ui.FACE_USER+2u8 } else { a.mono_face }
+    a.bold_italic_face = if load_font_file_or_name(mut win, ui.FACE_USER+3u8, family, "BoldItalic") { ui.FACE_USER+3u8 } else { a.bold_face }
+}
+
+priv fn load_terminal_font(mut a: AppState,mut win: ui.Window) needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
+    load_terminal_font_fast(mut a, mut win)
+    finish_terminal_font_styles(mut a, mut win)
+}
+
+priv struct StartupArg {
+    cwd: str,
+    shell: Option<str>,
+    launch_dir: Option<str>,
+    shell_env: redline.shells.ShellEnv,
+}
+
+priv struct StartupResult {
+    program: str,
+    kind: redline.shells.ShellKind,
+    pty: Option<ui.terminal.LocalSession>,
+    shells: Vec<redline.shells.ShellProfile>,
+    launch_configs: Vec<redline.config.LaunchConfig>,
+    git_branch: Option<(str, str)>,
+}
+
+pub fn run(cfg: redline.config.RedlineConfig,cli: redline.config.CliArgs,config_path: Option<str>,start: u64,options: RunOptions) -> u8
+    needs { redline.winchrome.Native, redline.winchrome.Wake, std.sys.FsSys, std.sys.Threads, std.sys.Process, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let home = redline.config.env_home_dir().unwrap_or("")
+    if home.is_empty() { home = redline.config.default_home_dir() }
+    home = home.replace("\\","/")
+    let start_cwd = if cli.cwd is .Some(dir) { dir.clone() }
+        else if cfg.terminal.startup_dir == .Custom && !cfg.terminal.custom_startup_dir.trim().is_empty() { cfg.terminal.custom_startup_dir.clone() }
+        else { home.clone() }
+    start_cwd = start_cwd.replace("\\","/")
+    let start_shell: Option<str> = if cli.shell is .Some(sh) { .Some(sh.clone()) } else { cfg.terminal.shell.clone() }
+    let startup_job = Vec.new_linear<std.sys.Thread<StartupResult>>()
+    match std.sys.Thread.spawn(
+        StartupArg {
+            cwd: start_cwd.clone(),
+            shell: start_shell.clone(),
+            launch_dir: redline.config.launch_configs_dir(),
+            shell_env: redline.shells.ShellEnv {
+                path: std.sys.Env.var("PATH").unwrap_or(""),
+                root: std.sys.Env.var("SystemRoot").unwrap_or("C:\\Windows"),
+                files: std.sys.Env.var("ProgramFiles").unwrap_or("C:\\Program Files"),
+                local: std.sys.Env.var("LOCALAPPDATA").unwrap_or(""),
+                unix_shell: std.sys.Env.var("SHELL").unwrap_or(""),
+            },
+        },
+        { move arg =>
+            let (program, kind, args) = redline.session.resolve_spawn_spec_with(arg.shell, arg.shell_env)
+            let env: Vec<(str, str)> = [("TERM_PROGRAM", "redline")]
+            let pty_res: Option<ui.terminal.LocalSession> = try {
+                let live = ui.terminal.LocalSession.spawn_with_env(
+                    program,
+                    args.view_of(),
+                    arg.cwd,
+                    vt.GridSize { rows: 24, cols: 80 },
+                    env.view_of(),
+                )?
+                Option<ui.terminal.LocalSession>.Some(move live)
+            } catch { std.sys.IoError { .. } => Option<ui.terminal.LocalSession>.None }
+            let shells = redline.shells.detect_installed_shells_with(arg.shell_env)
+            let launch_configs = if arg.launch_dir is .Some(dir) { redline.config.load_launch_configs_in(dir) } else { Vec.new() }
+            let git_branch = redline.git.fast_git_branch(arg.cwd)
+            StartupResult { program, kind, pty: move pty_res, shells, launch_configs, git_branch }
+        },
+    ) {
+        .Ok(thread) => { startup_job.push_linear(move thread) }
+        .Err(_) => ()
+    }
+    let win = ui.Window.open(cfg.window.width,cfg.window.height,"Redline",if cli.theme.unwrap_or(cfg.appearance.theme) == .Dark { .Dark } else { .Light },.Standard { start_hidden: true })
+    if !win.is_open() {
+        Vec.drain_with(move startup_job) { move job =>
+            let res = std.sys.Thread.join(move job)
+            if move res.pty is .Some(live) { let _ = live.kill_and_close() }
+        }
+        std.sys.Stdio.eprintln("Unable to open Redline")
+        return 1u8
+    }
+    if !redline.winchrome.Native.attach() {
+        Vec.drain_with(move startup_job) { move job =>
+            let res = std.sys.Thread.join(move job)
+            if move res.pty is .Some(live) { let _ = live.kill_and_close() }
+        }
+        win.close()
+        return 1u8
+    }
     if cli.position is .Some(pos) {
         let _ = win.set_panel_origin(pos.0,pos.1)
         redline.winchrome.Native.set_pos(pos.0,pos.1)
     }
+    let a = new_shell_state(cfg,cli,true,start,true)
+    a.home_dir = home.clone()
+    a.sessions[0].cwd = start_cwd.clone()
+    a.sessions[0].blocks.cwd = start_cwd.clone()
+    a.config_path = config_path.clone()
+    load_chrome_fonts(mut a, mut win)
+    // DirectWrite reserves built-in slots, so bind the terminal to user faces.
+    load_terminal_font_fast(mut a, mut win)
+    let git_dir = ""
+    let joined_bg = false
+    Vec.drain_with(move startup_job) { move job =>
+        joined_bg = true
+        let res = std.sys.Thread.join(move job)
+        redline.session.attach_pty(mut a.sessions[0], res.program, res.kind, move res.pty)
+        a.shells = res.shells
+        a.launch_configs = res.launch_configs
+        git_dir = start_cwd.clone()
+        if res.git_branch is .Some((root, branch)) {
+            a.git_info = .Some(redline.git.GitInfo { repo_root: root, branch })
+            a.git_refresh = true
+        }
+        if a.config.sidebar.show_worktrees { a.refresh_worktrees_request = true }
+    }
+    if !joined_bg {
+        try { redline.session.launch(mut a.sessions[0], start_shell)? }
+        catch { std.sys.IoError { .. } => {
+            redline.session.feed(mut a.sessions[0], "Redline could not start the shell. Check shell and working directory.", 0)
+            a.sessions[0].exited = true
+        } }
+        a.shells = redline.shells.detect_installed_shells()
+        if redline.config.launch_configs_dir() is .Some(dir) {
+            a.launch_configs = redline.config.load_launch_configs_in(dir)
+        }
+    }
+    let tab_ic = session_tab_indicator(false, false, a.sessions[0])
+    load_startup_icons(mut a, mut win, tab_ic)
+    let last_clock = 0u64
+    let git_job = Vec.new_linear<std.sys.Thread<(str,Option<redline.git.GitInfo>)>>()
+    let wt_job = Vec.new_linear<std.sys.Thread<(str,Vec<redline.git.WorktreeEntry>)>>()
+    let next_git = 0u64
     let scene = ui.Scene.new<u8>(a.width,a.height)
     let events = std.buf.filled<ui.engine.HostEvent>(256,ui.engine.HostEvent {kind:0,mods:0,a:0,b:0,t_ns:0})
     let done = false
     let exit_code = 0u8
     let first = true
+    let any_pty_more = false
+    let active_until = 0u64
     let stage = 0u64
     let sent = false
     while !done && win.is_open() && !a.layout.tabs.is_empty() {
-        let n = win.poll(if first { 0 } else { 12 },mut std.buf.slice_mut<ui.engine.HostEvent>(mut events,0,256))
+        let poll_ms: u64 = if first || any_pty_more { 0u64 } else if ui.WindowHost.now_ns() < active_until { 1u64 } else { 16u64 }
+        let n = win.poll(poll_ms,mut std.buf.slice_mut<ui.engine.HostEvent>(mut events,0,256))
+        let had_events = n > 0
         for i in 0..n {
             let ev = events.get(i)
             if ev.kind == ui.engine.EV_QUIT { done = true; break }
+            let prev_w = a.width
+            let prev_h = a.height
             host(mut a,ev,read_ime(win,ev))
             match a.window_action {
                 .None => ()
@@ -440,13 +741,21 @@ pub fn run(cfg: redline.config.RedlineConfig,cli: redline.config.CliArgs,config_
             }
             a.window_action = .None
             if a.layout.tabs.is_empty() { break }
-            if ev.kind == ui.engine.EV_RESIZE {
+            if ev.kind == ui.engine.EV_RESIZE && (a.width != prev_w || a.height != prev_h) {
                 scene.close()
                 scene = ui.Scene.new<u8>(a.width,a.height)
             }
-            desktop(mut a,mut win,!options.verify && !options.bench_exit)
+            if a.paste_requested {
+                a.paste_requested = false
+                if win.clipboard_read() is .Some(text) { paste(mut a, text) }
+            }
         }
         if done || a.layout.tabs.is_empty() { break }
+        if !first && (!a.icons.complete || !a.deferred_fonts_loaded || !a.deferred_shortcuts_loaded) {
+            finish_chrome_icons(mut a, mut win)
+            load_shortcut_widths(mut a, mut win)
+            finish_terminal_font_styles(mut a, mut win)
+        }
         if redline.winchrome.Native.hover_cleared() && a.captured_pane is .None && a.dragging_split is .None && !a.find_dragging && (a.x >= 0.0 || a.y >= 0.0) {
             a.x = -1.0
             a.y = -1.0
@@ -455,12 +764,17 @@ pub fn run(cfg: redline.config.RedlineConfig,cli: redline.config.CliArgs,config_
             a.dirty = true
         }
         let now = ui.WindowHost.now_ns()
+        if had_events { active_until = now + 80000000u64 }
         let cwd = current_dir(a)
         if first || now-last_clock >= 1000000000u64 {
             let clock = local_time()
             let date = local_date()
             if date != a.date_text { a.date_text = date; a.dirty = true }
-            if clock != a.clock_text { a.clock_text = clock; a.dirty = true }
+            if clock != a.clock_text {
+                a.clock_text = clock.clone()
+                for j in 0..a.sessions.len() { a.sessions[j].blocks.clock = clock.clone() }
+                a.dirty = true
+            }
             last_clock = now
         }
         if git_dir != cwd {
@@ -481,11 +795,20 @@ pub fn run(cfg: redline.config.RedlineConfig,cli: redline.config.CliArgs,config_
                 if result.0 == git_dir { a.git_info = result.1; a.dirty = true }
             } catch { std.NotFound { .. } => std.sys.Stdio.eprintln("Git status worker unavailable") }
         }
+        if !wt_job.is_empty() && wt_job[0].is_finished() {
+            try {
+                let finished = wt_job.pop_linear()?
+                let result = std.sys.Thread.join(move finished)
+                if result.0 == git_dir { a.worktrees = result.1; a.dirty = true }
+            } catch { std.NotFound { .. } => std.sys.Stdio.eprintln("Worktree worker unavailable") }
+        }
         if !first && a.git_refresh && now >= a.git_due && now >= next_git && git_job.is_empty() {
             a.git_refresh = false
             next_git = now+1000000000u64
             match std.sys.Thread.spawn(cwd.clone(),{ move dir =>
-                (dir.clone(),redline.git.query_git_status(dir))
+                let res = (dir.clone(),redline.git.query_git_status(dir))
+                redline.winchrome.Wake.wake()
+                res
             }) {
                 .Ok(thread) => { git_job.push_linear(move thread) }
                 .Err(_) => ()
@@ -495,10 +818,21 @@ pub fn run(cfg: redline.config.RedlineConfig,cli: redline.config.CliArgs,config_
             reload_chrome_icons(mut a, mut win)
             a.dirty = true
         }
-        if a.refresh_worktrees_request {
+        if !first && a.refresh_worktrees_request && wt_job.is_empty() {
             a.refresh_worktrees_request = false
-            a.worktrees = if a.git_info is .Some(_) { redline.git.list_worktrees(cwd) } else { Vec.new() }
-            a.dirty = true
+            if a.git_info is .Some(_) {
+                match std.sys.Thread.spawn(cwd.clone(), { move dir =>
+                    let res = (dir.clone(), redline.git.list_worktrees(dir))
+                    redline.winchrome.Wake.wake()
+                    res
+                }) {
+                    .Ok(thread) => { wt_job.push_linear(move thread) }
+                    .Err(_) => { a.worktrees = redline.git.list_worktrees(cwd); a.dirty = true }
+                }
+            } else {
+                a.worktrees = Vec.new()
+                a.dirty = true
+            }
         }
         if a.refresh_launch_configs_request {
             a.refresh_launch_configs_request = false
@@ -600,17 +934,27 @@ pub fn run(cfg: redline.config.RedlineConfig,cli: redline.config.CliArgs,config_
             a.dirty = true
         }
         if a.font_reload_request { load_terminal_font(mut a,mut win) }
-        update(mut a,now)
+        let (pty_more, pty_dirty) = update(mut a,now)
+        any_pty_more = pty_more
+        if pty_dirty { active_until = now + 80000000u64 }
         update_tree(mut a,cwd)
-        let maxed = redline.winchrome.Native.maximized()
-        if maxed != a.window_maximized { a.window_maximized = maxed; a.dirty = true }
-        if !(a.popup is .None) {
-            redline.winchrome.Native.span(0.0, 0.0)
-        } else {
-            let strip_info = tab_strip(a)
-            redline.winchrome.Native.span(strip_info.plus+44.0,strip_info.badges)
+        if had_events || a.dirty {
+            let maxed = redline.winchrome.Native.maximized()
+            if maxed != a.window_maximized { a.window_maximized = maxed; a.dirty = true }
+            let drag_l = 0.0f32
+            let drag_r = 0.0f32
+            if a.popup is .None {
+                let strip_info = tab_strip(a)
+                drag_l = strip_info.plus + 44.0
+                drag_r = strip_info.badges
+            }
+            if drag_l != a.last_drag_left || drag_r != a.last_drag_right {
+                redline.winchrome.Native.span(drag_l, drag_r)
+                a.last_drag_left = drag_l
+                a.last_drag_right = drag_r
+            }
         }
-        desktop(mut a,mut win,!options.verify && !options.bench_exit)
+        desktop(mut a,mut win,!options.verify && !options.bench_exit, had_events || a.dirty)
         if a.dirty {
             measure_chrome(mut a,mut win)
             scene.invalidate()
@@ -679,6 +1023,7 @@ pub fn run(cfg: redline.config.RedlineConfig,cli: redline.config.CliArgs,config_
         let _ = persist_config(mut a)
     }
     Vec.drain_with(move git_job) { move job => let _ = std.sys.Thread.join(move job) }
+    Vec.drain_with(move wt_job) { move job => let _ = std.sys.Thread.join(move job) }
     close(move a)
     scene.close()
     win.close()

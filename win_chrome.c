@@ -24,6 +24,7 @@ static WNDPROC previous;
 static float drag_left, drag_right;
 static bool tracking_leave = false;
 static bool hover_cleared = false;
+static int last_corner = -1;
 
 static BOOL CALLBACK find_window(HWND h, LPARAM out) {
     WCHAR name[64];
@@ -37,7 +38,10 @@ static LRESULT CALLBACK chrome(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_SIZE: {
         int corner = IsZoomed(h) ? 1 : 2;
-        DwmSetWindowAttribute(h, 33, &corner, sizeof(corner));
+        if (corner != last_corner) {
+            DwmSetWindowAttribute(h, 33, &corner, sizeof(corner));
+            last_corner = corner;
+        }
         break;
     }
     case WM_NCCALCSIZE:
@@ -93,6 +97,7 @@ static LRESULT CALLBACK chrome(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         previous = NULL;
         tracking_leave = false;
         hover_cleared = false;
+        last_corner = -1;
         return CallWindowProcW(proc, h, msg, wp, lp);
     }
     }
@@ -113,10 +118,16 @@ bool redline_win_attach(void) {
     COLORREF border = 0xfffffffe; // DWMWA_COLOR_NONE
     DwmSetWindowAttribute(h, 34, &border, sizeof(border));
     DwmSetWindowAttribute(h, 33, &corner, sizeof(corner));
+    last_corner = corner;
     MARGINS margins = {0, 0, 0, 1};
     DwmExtendFrameIntoClientArea(h, &margins);
     return SetWindowPos(h, NULL, 0, 0, client.right, client.bottom,
-        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) != 0;
+        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW) != 0;
+}
+
+void redline_win_wake(void) {
+    HWND h = window;
+    if (h) PostMessageW(h, WM_APP + 1, 0, 0);
 }
 
 void redline_win_set_drag_span(float left, float right) { drag_left = left; drag_right = right; }

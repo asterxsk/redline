@@ -10,11 +10,12 @@ priv const TAB_FONT_SIZE: f32 = 12.0
 pub enum WindowAction { None, Minimize, ToggleMaximize, Close }
 
 pub struct IconAtlas {
-    main: Vec<ui.ImageId> = [],
-    sub: Vec<ui.ImageId> = [],
-    indicator: Vec<ui.ImageId> = [],
+    main: Vec<Option<ui.ImageId>> = [],
+    sub: Vec<Option<ui.ImageId>> = [],
+    indicator: Vec<Option<ui.ImageId>> = [],
     gear_active: Option<ui.ImageId> = .None,
     bookmark_accent: Option<ui.ImageId> = .None,
+    complete: bool = false,
 }
 
 @derive(Eq, Show)
@@ -83,6 +84,12 @@ pub struct AppState {
     find_drag_scroll_cols: u64 = 0,
     resize_dirty: bool = false,
     resize_dirty_ns: u64 = 0,
+    deferred_fonts_loaded: bool = false,
+    deferred_shortcuts_loaded: bool = false,
+    term_font_family: str = "",
+    chrome_measure_sig: str = "",
+    last_drag_left: f32 = -1.0,
+    last_drag_right: f32 = -1.0,
 }
 
 pub fn window_title(a: AppState) -> str {
@@ -132,6 +139,7 @@ priv fn create_tab(mut a: AppState) {
 
 priv fn add_with(mut a: AppState, cwd: str, shell_program: Option<str>, shell_kind: redline.shells.ShellKind) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     let s = redline.session.new(active(a), a.config, cwd)
+    s.blocks.clock = a.clock_text.clone()
     if shell_kind != .Default {
         s.shell_kind = shell_kind
         s.is_powershell = redline.shells.is_powershell_kind(shell_kind)
@@ -164,6 +172,11 @@ pub fn open_tab_with(mut a: AppState, cwd: str, shell_program: Option<str>, shel
 }
 
 pub fn new(cfg: redline.config.RedlineConfig, cli: redline.config.CliArgs, live: bool, now: u64) -> AppState needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    let a = new_shell_state(cfg, cli, live, now, false)
+    a
+}
+
+priv fn new_shell_state(cfg: redline.config.RedlineConfig, cli: redline.config.CliArgs, live: bool, now: u64, defer_pty: bool) -> AppState needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     let config = cfg.clone()
     config.appearance.theme = cli.theme.unwrap_or(cfg.appearance.theme)
     let theme = redline.theme.RedlineTheme.for_kind(config.appearance.theme)
@@ -181,7 +194,13 @@ pub fn new(cfg: redline.config.RedlineConfig, cli: redline.config.CliArgs, live:
         else if live && cfg.terminal.startup_dir == .Custom && !cfg.terminal.custom_startup_dir.trim().is_empty() { cfg.terminal.custom_startup_dir.clone() }
         else if live { home }
         else { "" }
-    add(mut a, start_cwd)
+    if defer_pty {
+        let s = redline.session.new(active(a), a.config, start_cwd)
+        s.blocks.clock = a.clock_text.clone()
+        a.sessions.push_linear(move s)
+    } else {
+        add(mut a, start_cwd)
+    }
     a
 }
 
@@ -203,6 +222,7 @@ pub fn close(move a: AppState) needs { pty.PtySys, std.os.Libc } {
 
 priv fn scroll(mut s: redline.session.PaneSession,target: vt.ScrollTarget) {
     s.custom_hover = .None
+    s.last_hover_cell = .None
     s.pane.term.scroll(target)
     s.pane.snap_dirty = true
     s.pane.flush_snapshot()
@@ -256,14 +276,22 @@ priv fn extract_block(s: redline.session.PaneSession, b: redline.blocks.Block, o
 priv fn copy_text(s: redline.session.PaneSession, output: bool) -> str {
     if !output {
         if s.rect_sel is .Some(r) {
-            let term = s.pane.term.clone()
-            term.scroll(.Bottom)
             let lines = Vec.new<str>()
-            let sb = term.scrollback_len()
             let b = r.normalized()
-            for row in b.0..(sb + term.rows()) {
-                if row > b.1 { break }
-                lines.push(if row < sb { term.scrollback_row_text(row) } else { term.row_text(row-sb) })
+            if s.pane.term.viewport_offset() == 0 || s.pane.term.is_alt_screen() || b.1 < s.pane.term.scrollback_len() {
+                let sb = if s.pane.term.is_alt_screen() { 0 } else { s.pane.term.scrollback_len() }
+                for row in b.0..(sb + s.pane.term.rows()) {
+                    if row > b.1 { break }
+                    lines.push(if row < sb { s.pane.term.scrollback_row_text(row) } else { s.pane.term.row_text(row-sb) })
+                }
+            } else {
+                let term = s.pane.term.clone()
+                term.scroll(.Bottom)
+                let sb = term.scrollback_len()
+                for row in b.0..(sb + term.rows()) {
+                    if row > b.1 { break }
+                    lines.push(if row < sb { term.scrollback_row_text(row) } else { term.row_text(row-sb) })
+                }
             }
             return r.extract_text(lines.view_of(),b.0)
         }
@@ -760,18 +788,21 @@ priv fn pointer(mut s: redline.session.PaneSession, ev: ui.engine.HostEvent, x: 
         let rows = s.pane.term.rows()
         let in_grid = inside && x >= m.pad_x && y >= m.pad_y && row < rows && y < m.pad_y + rows.to_f32() * m.cell_h
         if s.pane.hover is .None && !send && in_grid && !s.dragging_rect {
-            let line = viewport_row_text(s,row)
-            if redline.selection.detect_clickable_link_span(line, col, s.cwd, .None) is .Some(span) {
-                if span.end_col > span.start_col && col >= span.start_col && col < span.end_col {
-                    let is_ext = (span.target.contains("://") && !span.target.starts_with("file://")) || span.target.starts_with("mailto:")
-                    let resolved = if is_ext { span.target.clone() } else { redline.selection.resolve_local_path(span.target, s.cwd) }
-                    s.custom_hover = .Some(redline.session.HoveredLink {
-                        row, start_col: span.start_col, end_col: span.end_col,
-                        target: span.target, resolved_target: resolved,
-                    })
+            if s.last_hover_cell != .Some((row, col)) {
+                s.last_hover_cell = .Some((row, col))
+                let line = viewport_row_text(s,row)
+                if redline.selection.detect_clickable_link_span(line, col, s.cwd, .None) is .Some(span) {
+                    if span.end_col > span.start_col && col >= span.start_col && col < span.end_col {
+                        let is_ext = (span.target.contains("://") && !span.target.starts_with("file://")) || span.target.starts_with("mailto:")
+                        let resolved = if is_ext { span.target.clone() } else { redline.selection.resolve_local_path(span.target, s.cwd) }
+                        s.custom_hover = .Some(redline.session.HoveredLink {
+                            row, start_col: span.start_col, end_col: span.end_col,
+                            target: span.target, resolved_target: resolved,
+                        })
+                    } else { s.custom_hover = .None }
                 } else { s.custom_hover = .None }
-            } else { s.custom_hover = .None }
-        } else { s.custom_hover = .None }
+            }
+        } else { s.custom_hover = .None; s.last_hover_cell = .None }
     }
     if !send && ev.kind == ui.engine.EV_UP && s.pane.copy_on_select { pane_action(mut s,.Copy,ev.t_ns) }
 }
@@ -976,6 +1007,9 @@ priv fn chrome_pointer(mut a: AppState,ev: ui.engine.HostEvent) needs { pty.PtyS
 
 pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     if a.layout.tabs.is_empty() { return }
+    let was_dirty = a.dirty
+    let prev_x = a.x
+    let prev_y = a.y
     a.dirty = true
     if ev.kind == ui.engine.EV_RESIZE {
         if ev.a > 0 && ev.b > 0 {
@@ -1200,7 +1234,21 @@ pub fn host(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.PtySys
         }
         if ev.kind == ui.engine.EV_DOWN { a.captured_pane = .Some(r.pane_id) }
         if ev.kind == ui.engine.EV_UP { a.captured_pane = .None }
+        let prev_cell = a.sessions[i].last_hover_cell
+        let prev_custom = a.sessions[i].custom_hover.clone()
+        let prev_pane_hover = a.sessions[i].pane.hover is .Some(_)
+        let prev_pane_dirty = a.sessions[i].pane.dirty
         pointer(mut a.sessions[i],ev,x,y-offset,a.config.appearance.compact_mode,a.config.terminal.scroll_lines.to_f32()/3.0,mut a.tracker)
+        if ev.kind == ui.engine.EV_MOVE && !was_dirty && a.captured_pane is .None && a.dragging_split is .None
+            && !a.find_dragging && a.popup is .None && r.pane_id == prev_active
+            && prev_y >= 34.0 && prev_y < a.height - bottom_bar_h(a) && prev_x >= term_x(a) && prev_x < term_x(a) + term_w(a)
+            && x < pw - 64.0 && (prev_x - r.x) < pw - 64.0
+            && a.sessions[i].last_hover_cell == prev_cell
+            && a.sessions[i].custom_hover == prev_custom
+            && (a.sessions[i].pane.hover is .Some(_)) == prev_pane_hover
+            && a.sessions[i].pane.dirty == prev_pane_dirty {
+            a.dirty = false
+        }
         break
     }
 }

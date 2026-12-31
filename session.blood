@@ -29,7 +29,9 @@ pub struct PaneSession {
     last_evicted_rows: u64 = 0,
     clipboard: Option<str> = .None, link: Option<str> = .None,
     custom_hover: Option<HoveredLink> = .None,
+    last_hover_cell: Option<(u64, u64)> = .None,
     captured: std.bytes.Bytes,
+    read_buf: std.bytes.Bytes,
     marker: u64 = 0, status: i32 = 0, has_status: bool = false,
     status_neg: bool = false, status_state: u8 = 0, clear_esc: u8 = 0,
     cell_w_ratio: f32 = 0.60, ascent_ratio: f32 = 1.02, descent_ratio: f32 = 0.30,
@@ -49,7 +51,7 @@ pub fn new(id: u64, cfg: redline.config.RedlineConfig, cwd: str) -> PaneSession 
     let s = PaneSession { pane_id: id, pane: move pane, blocks: redline.blocks.BlockTracker.new(),
         find: redline.find.FindState.new(), cwd: cwd.clone(), osc52_mode: cfg.terminal.osc52_mode,
         smart_selection: cfg.terminal.smart_selection, mouse_reporting: cfg.terminal.mouse_reporting,
-        captured: std.bytes.Bytes.new() }
+        captured: std.bytes.Bytes.new(), read_buf: std.bytes.Bytes.new() }
     s.blocks.cwd = cwd.clone()
     if cfg.terminal.shell is .Some(sh) {
         s.shell_kind = redline.shells.classify_shell(sh)
@@ -98,6 +100,34 @@ priv fn start(mut s: PaneSession, program: str) needs { pty.PtySys, std.os.Libc 
     s.is_powershell = redline.shells.is_powershell_kind(s.shell_kind)
     let args = redline.shells.default_shell_args(s.shell_kind)
     spawn(mut s, program, args.view_of())?
+}
+
+pub fn resolve_spawn_spec_with(shell: Option<str>, env: redline.shells.ShellEnv) -> (str, redline.shells.ShellKind, Vec<str>) needs { std.sys.Fs } {
+    let program = if shell is .Some(p) {
+        p.clone()
+    } else if std.os.target_os() == 2u8 {
+        redline.shells.resolve_default_windows_shell_with(env)
+    } else if !env.unix_shell.is_empty() {
+        env.unix_shell.clone()
+    } else {
+        "/bin/sh"
+    }
+    let kind = redline.shells.classify_shell(program)
+    let args = redline.shells.default_shell_args(kind)
+    (program, kind, args)
+}
+
+pub fn attach_pty(mut s: PaneSession, program: str, kind: redline.shells.ShellKind, move live: Option<ui.terminal.LocalSession>) needs { pty.PtySys, std.os.Libc } {
+    s.shell_program = .Some(program.clone())
+    s.shell_kind = kind
+    s.is_powershell = redline.shells.is_powershell_kind(kind)
+    if move live is .Some(h) {
+        restore(mut s, move h)
+        s.exited = false
+    } else {
+        feed(mut s, "Redline could not start the shell. Check shell and working directory.", 0)
+        s.exited = true
+    }
 }
 
 pub fn launch(mut s: PaneSession, shell: Option<str>) needs { pty.PtySys, std.os.Libc, std.sys.Env } fails { std.sys.IoError } {
@@ -162,23 +192,29 @@ pub fn cursor_row(s: PaneSession) -> u64 { s.pane.term.scrollback_len() + s.pane
 priv fn recompute_find(mut s: PaneSession, shift_rows: u64) {
     if !s.find.open || s.find.query.is_empty() { return }
     let active = redline.find.active_match(s.find)
-    if s.pane.term.viewport_offset() == 0 { redline.find.search_terminal(mut s.find, s.pane.term) }
-    else {
-        let live = s.pane.term.clone()
-        live.scroll(.Bottom)
-        redline.find.search_terminal(mut s.find, live)
-    }
+    let saved_off = s.pane.term.primary.scroll_offset
+    if saved_off > 0 { s.pane.term.primary.scroll_offset = 0 }
+    redline.find.search_terminal(mut s.find, s.pane.term)
+    if saved_off > 0 { s.pane.term.primary.scroll_offset = saved_off }
     if active is .Some(hit) {
         if hit.abs_row >= shift_rows {
-            let expected = redline.find.FindMatch { abs_row: hit.abs_row - shift_rows, start_col: hit.start_col, end_col: hit.end_col }
-            for i in 0..s.find.matches.len() {
-                if s.find.matches[i] == expected { s.find.active_index = i; break }
+            let target_row = hit.abs_row - shift_rows
+            let expected = redline.find.FindMatch { abs_row: target_row, start_col: hit.start_col, end_col: hit.end_col }
+            let lo = 0u64
+            let hi = s.find.matches.len()
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2
+                if s.find.matches[mid].abs_row > target_row { lo = mid + 1 } else { hi = mid }
+            }
+            while lo < s.find.matches.len() && s.find.matches[lo].abs_row == target_row {
+                if s.find.matches[lo] == expected { s.find.active_index = lo; break }
+                lo += 1
             }
         }
     }
 }
 
-priv fn evictions(mut s: PaneSession) {
+priv fn evictions_defer(mut s: PaneSession) -> u64 {
     let now = s.pane.term.primary.evicted_rows
     if now > s.last_evicted_rows {
         let n = now - s.last_evicted_rows
@@ -194,10 +230,15 @@ priv fn evictions(mut s: PaneSession) {
             }
         }
         s.last_evicted_rows = now
-        recompute_find(mut s, n)
-        return
+        return n
     }
     s.last_evicted_rows = now
+    0
+}
+
+priv fn evictions(mut s: PaneSession) {
+    let n = evictions_defer(mut s)
+    if n > 0 { recompute_find(mut s, n) }
 }
 
 priv fn preserve_command(mut s: PaneSession) {
@@ -224,10 +265,21 @@ priv fn preserve_command(mut s: PaneSession) {
 
 // Split only at shell marks so each block records the cursor before later bytes move it.
 pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os.Libc } {
+    feed_with(mut s, data, now, true)
+}
+
+pub fn feed_with(mut s: PaneSession, data: [u8], now: u64, flush: bool) needs { pty.PtySys, std.os.Libc } {
     let actions = Vec.new<ui.terminal.PaneAction>()
     let start = 0u64
-    let prefix = "\x1b]133;"
-    for i in 0..data.len() {
+    let evicted = 0u64
+    let prefix: [u8] = "\x1b]133;"
+    let n = data.len()
+    let i = 0u64
+    while i < n {
+        if s.clear_esc == 0 && s.marker == 0 {
+            i = std.bytes.find_byte(data, i, n, 27u8)
+            if i >= n { break }
+        }
         let b = data[i]
         if (s.clear_esc == 3 || s.clear_esc == 4) && b == 74 {
             let full = s.clear_esc == 4
@@ -235,7 +287,7 @@ pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os
             if !full {
                 s.pane.feed_deferred(data[start..i], now, mut actions)
                 start = i
-                evictions(mut s)
+                evicted += evictions_defer(mut s)
                 if !s.pane.term.is_alt_screen() {
                     preserve_command(mut s)
                     if s.pending_command is .Some(cb) {
@@ -246,7 +298,7 @@ pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os
             }
             s.pane.feed_deferred(data[start..i+1], now, mut actions)
             start = i+1
-            evictions(mut s)
+            evicted += evictions_defer(mut s)
             if !s.pane.term.is_alt_screen() {
                 redline.blocks.on_screen_clear(mut s.blocks, if full { 0 } else { s.pane.term.scrollback_len() })
             }
@@ -257,7 +309,7 @@ pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os
         if s.marker >= 65 && (b == 7 || b == 156 || (s.marker >= 256 && b == 92)) {
             s.pane.feed_deferred(data[start..i+1], now, mut actions)
             start = i+1
-            evictions(mut s)
+            evicted += evictions_defer(mut s)
             let row = cursor_row(s)
             let code = s.marker % 256
             if code == 65 { s.pending_command = .None; s.awaiting_clear_exit = false; redline.blocks.on_prompt_start(mut s.blocks, row) }
@@ -294,7 +346,7 @@ pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os
         } else if b == 27 {
             s.marker = if s.marker >= 65 && s.marker < 256 { s.marker + 256 } else { 1 }
         } else if s.marker < prefix.len() {
-            s.marker = if b == prefix.byte(s.marker) { s.marker + 1 } else { 0 }
+            s.marker = if b == prefix[s.marker] { s.marker + 1 } else { 0 }
         } else if s.marker == prefix.len() {
             s.marker = if b >= 65 && b <= 68 { b.to_u64() } else { 0 }
             s.status = 0
@@ -312,13 +364,14 @@ pub fn feed(mut s: PaneSession, data: [u8], now: u64) needs { pty.PtySys, std.os
                 } else { s.status_state = 2 }
             }
         } else if s.marker >= 256 { s.marker = 0 }
+        i += 1
     }
-    if start < data.len() { s.pane.feed_deferred(data[start..data.len()], now, mut actions) }
-    if !data.is_empty() { s.custom_hover = .None }
+    if start < n { s.pane.feed_deferred(data[start..n], now, mut actions) }
+    if n > 0 { s.custom_hover = .None; s.last_hover_cell = .None }
     s.pane.bg_alpha = if s.pane.term.is_alt_screen() { 1.0 } else { 0.0 }
-    s.pane.flush_snapshot()
-    evictions(mut s)
-    recompute_find(mut s, 0)
+    if flush { s.pane.flush_snapshot() }
+    evicted += evictions_defer(mut s)
+    recompute_find(mut s, evicted)
     apply(mut s, actions, true)
 }
 
@@ -331,6 +384,7 @@ pub fn input(mut s: PaneSession, event: ui.terminal.PaneInput, now: u64) needs {
 pub fn resize(mut s: PaneSession, w: f32, h: f32, now: u64) needs { pty.PtySys, std.os.Libc } {
     s.width = w
     s.height = h
+    s.last_hover_cell = .None
     input(mut s, .Resize { width_pt: w, height_pt: h }, now)
 }
 
@@ -358,29 +412,38 @@ pub fn clear_blocks(mut s: PaneSession, now: u64) needs { pty.PtySys, std.os.Lib
     if send_redraw { write_bytes(mut s, "\x0c") }
 }
 
-pub fn poll(mut s: PaneSession, now: u64) needs { pty.PtySys, std.os.Libc } {
-    if s.exited { return }
-    let buf = std.bytes.Bytes.new()
+pub fn poll(mut s: PaneSession, now: u64, visible: bool = true) -> bool needs { pty.PtySys, std.os.Libc } {
+    if s.exited { return false }
+    let buf = std.mem.replace(mut s.read_buf, std.bytes.Bytes.new())
+    buf.clear()
+    let hit_cap = false
     let old = std.mem.replace(mut s.pty_handle, .None)
     if move old is .Some(h) {
         try {
             if h.has_pending_tx() { let _ = h.flush_tx()? }
-            for _ in 0..64 {
-                if buf.len() >= 262144 { break }
+            let reads = 0u64
+            while reads < 64 {
+                if buf.len() >= 262144 { hit_cap = true; break }
                 match h.poll_read(mut buf)? {
-                    .Ready(_) => {}
+                    .Ready(_) => { reads += 1 }
                     .Pending => break
                     .Eof => { s.exited = true; break }
                 }
             }
+            if reads == 64 { hit_cap = true }
         } catch { std.sys.IoError { .. } => s.exited = true }
         restore(mut s, move h)
     }
-    if !buf.is_empty() { feed(mut s, buf.view_of(), now) }
+    let got_data = !buf.is_empty()
+    if got_data { feed_with(mut s, buf.view_of(), now, visible) }
+    buf.clear()
+    s.read_buf = move buf
+    if visible && s.pane.snap_dirty { s.pane.flush_snapshot() }
     let actions = Vec.new<ui.terminal.PaneAction>()
     s.pane.tick(now, mut actions)
-    apply(mut s, actions, false)
-    evictions(mut s)
+    if !actions.is_empty() { apply(mut s, actions, false) }
+    if !got_data { evictions(mut s) }
+    hit_cap
 }
 priv fn restore(mut s: PaneSession, move live: ui.terminal.LocalSession) needs { pty.PtySys, std.os.Libc } {
     let old = std.mem.replace(mut s.pty_handle, .Some(move live))

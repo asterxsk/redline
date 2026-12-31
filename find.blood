@@ -551,6 +551,14 @@ priv fn literal(mut hits: Vec<FindMatch>, row: u64, line: str, needle: str) {
     }
 }
 
+priv fn is_ascii_str(s: str) -> bool {
+    let b: [u8] = s
+    for i in 0..b.len() {
+        if b[i] >= 128u8 { return false }
+    }
+    true
+}
+
 priv fn scan(mut hits: Vec<FindMatch>, row: u64, line: str, pattern: Pattern, method: ui.tokens.WidthMethod) {
     let first = hits.len()
     match pattern {
@@ -566,11 +574,13 @@ priv fn scan(mut hits: Vec<FindMatch>, row: u64, line: str, pattern: Pattern, me
             }
         },
     }
-    let cursor = redline.selection.CellCursor {}
-    for i in first..hits.len() {
-        let hit = hits[i]
-        let span = redline.selection.columns(mut cursor, line, hit.start_col, hit.end_col, method)
-        hits[i] = FindMatch { abs_row: row, start_col: span.0, end_col: span.1 }
+    if hits.len() > first && !is_ascii_str(line) {
+        let cursor = redline.selection.CellCursor {}
+        for i in first..hits.len() {
+            let hit = hits[i]
+            let span = redline.selection.columns(mut cursor, line, hit.start_col, hit.end_col, method)
+            hits[i] = FindMatch { abs_row: row, start_col: span.0, end_col: span.1 }
+        }
     }
     for i in 0..((hits.len() - first) / 2) {
         let j = hits.len() - 1 - i
@@ -596,23 +606,52 @@ pub fn search_lines(mut state: FindState, lines: [str], base_abs_row: u64) {
 }
 
 pub fn search_terminal(mut state: FindState, term: vt.Terminal) {
+    if !state.use_regex && !state.query.is_empty() && (state.case_sensitive || is_ascii_str(state.query)) {
+        state.matches.clear()
+        state.active_index = 0
+        state.regex_error = .None
+        let raw = if term.is_alt_screen() {
+            if state.case_sensitive { vt.search_find_all(term.alt, state.query) }
+            else { vt.search_find_all_icase(term.alt, state.query) }
+        } else {
+            if state.case_sensitive { vt.search_find_all(term.primary, state.query) }
+            else { vt.search_find_all_icase(term.primary, state.query) }
+        }
+        let n = raw.len()
+        for i in 0..n {
+            let m = raw[n - 1 - i]
+            if included(state, m.abs_row) {
+                state.matches.push(FindMatch { abs_row: m.abs_row, start_col: m.start_col, end_col: m.end_col })
+            }
+        }
+        return
+    }
     if prepare(mut state) is .Some(pattern) {
+        let total = if term.is_alt_screen() { term.rows() } else { term.scrollback_len() + term.rows() }
+        if total == 0 { return }
+        let lo = 0u64
+        let hi = total - 1
+        if state.block_range is .Some(bounds) {
+            if bounds.0 >= total || bounds.0 > bounds.1 { return }
+            lo = bounds.0
+            if bounds.1 < hi { hi = bounds.1 }
+        }
         if term.is_alt_screen() {
-            let rows = term.rows()
-            for i in 0..rows {
-                let row = rows - 1 - i
-                if !included(state, row) { continue }
+            let row = hi
+            loop {
                 scan(mut state.matches, row, term.row_text(row), pattern, term.width_method())
+                if row == lo { break }
+                row -= 1
             }
             return
         }
         let history = term.scrollback_len()
-        let total = history + term.rows()
-        for i in 0..total {
-            let row = total - 1 - i
-            if !included(state, row) { continue }
+        let row = hi
+        loop {
             let line = if row < history { term.scrollback_row_text(row) } else { term.row_text(row - history) }
             scan(mut state.matches, row, line, pattern, term.width_method())
+            if row == lo { break }
+            row -= 1
         }
     }
 }

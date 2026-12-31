@@ -117,11 +117,20 @@ priv fn set_tab_group(mut ws: WorkspaceLayout, tab_idx: u64, group_id: Option<u6
     if tab_idx < ws.tabs.len() { ws.tabs[tab_idx].group_id = group_id }
 }
 
-pub fn group_for_tab(ws: WorkspaceLayout, tab_idx: u64) -> Option<TabGroup> {
+priv fn group_for_tab(ws: WorkspaceLayout, tab_idx: u64) -> Option<TabGroup> {
     if tab_idx >= ws.tabs.len() { return .None }
     let .Some(id) = ws.tabs[tab_idx].group_id else { return .None }
     for group in ws.groups {
         if group.id == id { return .Some(group.clone()) }
+    }
+    .None
+}
+
+pub fn group_color_for_tab(ws: WorkspaceLayout, tab_idx: u64) -> Option<u8> {
+    if tab_idx >= ws.tabs.len() { return .None }
+    let .Some(id) = ws.tabs[tab_idx].group_id else { return .None }
+    for group in ws.groups {
+        if group.id == id { return .Some(group.color_idx) }
     }
     .None
 }

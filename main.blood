@@ -1,7 +1,7 @@
 namespace redline
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, redline.winchrome.Native, std.sys.FsSys, std.sys.Threads.Live, ui.WindowHost, ui.desktop.DesktopSys, pty.PtySys, std.os.Libc } {
+    provide { std.sys.Host, redline.winchrome.Native, redline.winchrome.Wake, std.sys.FsSys, std.sys.Threads.Live, ui.WindowHost, ui.desktop.DesktopSys, pty.PtySys, std.os.Libc } {
         provide { ui.desktop.Host.Live } {
             let start = ui.WindowHost.now_ns()
             let args = std.os.args()
@@ -26,7 +26,7 @@ pub fn main() -> u8 {
                 }
             }
             let config_path = redline.config.default_config_path()
-            let cfg = redline.config.load_or_create()
+            let cfg = if config_path is .Some(path) { redline.config.load_or_create_at(path) } else { redline.config.RedlineConfig {} }
             let options = redline.app.RunOptions {
                 bench_exit: args.contains("--bench-exit"),
                 verify: args.contains("--verify-script"),

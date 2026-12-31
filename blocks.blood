@@ -86,39 +86,38 @@ priv fn shifted(row: Option<u64>, n: u64) -> Option<u64> {
 }
 
 pub fn on_scrollback_evicted(mut t: BlockTracker, evicted_rows: u64) {
-    if evicted_rows == 0 { return }
-    let selected = selected_block(t)
+    if evicted_rows == 0 || t.blocks.is_empty() { return }
+    let sel_id: Option<u64> = if t.selected is .Some(idx) {
+        if idx < t.blocks.len() { .Some(t.blocks[idx].id) } else { .None }
+    } else { .None }
     t.selected = .None
     let keep: u64 = 0
     for i in 0..t.blocks.len() {
-        let b = t.blocks[i].clone()
-        if b.end_row is .Some(end) {
+        if t.blocks[i].end_row is .Some(end) {
             if end < evicted_rows { continue }
         }
-        b.prompt_row = shift(b.prompt_row, evicted_rows)
-        b.command_row = shifted(b.command_row, evicted_rows)
-        b.output_start_row = shifted(b.output_start_row, evicted_rows)
-        b.end_row = shifted(b.end_row, evicted_rows)
-        if selected is .Some(s) {
-            if s.id == b.id { t.selected = .Some(keep) }
-        }
-        t.blocks[keep] = b
+        t.blocks[i].prompt_row = shift(t.blocks[i].prompt_row, evicted_rows)
+        t.blocks[i].command_row = shifted(t.blocks[i].command_row, evicted_rows)
+        t.blocks[i].output_start_row = shifted(t.blocks[i].output_start_row, evicted_rows)
+        t.blocks[i].end_row = shifted(t.blocks[i].end_row, evicted_rows)
+        if sel_id == .Some(t.blocks[i].id) { t.selected = .Some(keep) }
+        if keep < i { t.blocks[keep] = t.blocks[i].clone() }
         keep += 1
     }
     t.blocks.truncate(keep)
 }
 
 pub fn on_screen_clear(mut t: BlockTracker, screen_start: u64) {
-    let selected = selected_block(t)
+    if t.blocks.is_empty() { t.selected = .None; t.at_prompt = false; return }
+    let sel_id: Option<u64> = if t.selected is .Some(idx) {
+        if idx < t.blocks.len() { .Some(t.blocks[idx].id) } else { .None }
+    } else { .None }
     t.selected = .None
     let keep: u64 = 0
     for i in 0..t.blocks.len() {
-        let b = t.blocks[i].clone()
-        if b.prompt_row >= screen_start { continue }
-        if selected is .Some(s) {
-            if s.id == b.id { t.selected = .Some(keep) }
-        }
-        t.blocks[keep] = b
+        if t.blocks[i].prompt_row >= screen_start { continue }
+        if sel_id == .Some(t.blocks[i].id) { t.selected = .Some(keep) }
+        if keep < i { t.blocks[keep] = t.blocks[i].clone() }
         keep += 1
     }
     t.blocks.truncate(keep)
@@ -204,7 +203,7 @@ pub fn extract_block_text(lines: [str], base_abs_row: u64, block: Block, output_
 pub fn extract_terminal_text(term: vt.Terminal, block: Block, output_only: bool) -> str {
     let .Some(first) = first_row(block, output_only) else { return "" }
     let end = block.end_row.unwrap_or(std.u64.MAX)
-    if term.viewport_offset() > 0 && !term.is_alt_screen() {
+    if term.viewport_offset() > 0 && !term.is_alt_screen() && end >= term.scrollback_len() {
         let live = term.clone()
         live.scroll(.Bottom)
         return copy_rows(live, first, end)
@@ -297,7 +296,24 @@ pub fn extract_block_command(term: vt.Terminal, block: Block) -> str {
     command
 }
 
+priv fn has_non_space_rows(term: vt.Terminal, first: u64, end: u64) -> bool {
+    let sb = if term.is_alt_screen() { 0 } else { term.scrollback_len() }
+    let limit = sb + term.rows()
+    for i in first..limit {
+        if i > end { break }
+        let line = if i < sb { term.scrollback_row_text(i) } else { term.row_text(i - sb) }
+        if !line.trim().is_empty() { return true }
+    }
+    false
+}
+
 pub fn block_has_output(term: vt.Terminal, block: Block) -> bool {
-    if block.output_start_row is .None { return false }
-    !extract_terminal_text(term, block, true).trim().is_empty()
+    let .Some(first) = block.output_start_row else { return false }
+    let end = block.end_row.unwrap_or(std.u64.MAX)
+    if term.viewport_offset() > 0 && !term.is_alt_screen() && end >= term.scrollback_len() {
+        let live = term.clone()
+        live.scroll(.Bottom)
+        return has_non_space_rows(live, first, end)
+    }
+    has_non_space_rows(term, first, end)
 }
