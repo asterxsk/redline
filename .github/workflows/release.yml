@@ -51,8 +51,15 @@ jobs:
           "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           $clang = (Get-Command clang.exe -ErrorAction SilentlyContinue).Source
           if ($clang) { "BLOOD_CC=$clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append }
-          if ($env:VCToolsInstallDir) {
-            "C_INCLUDE_PATH=$(Join-Path $env:VCToolsInstallDir 'include')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          if ($env:WindowsSdkDir -and $env:WindowsSDKVersion) {
+            $ver = $env:WindowsSDKVersion.TrimEnd('\')
+            $wchar = Join-Path $env:WindowsSdkDir "Include\$ver\ucrt\wchar.h"
+            if (Test-Path -LiteralPath $wchar) {
+              $shim = Join-Path $env:RUNNER_TEMP 'ucrt-shim'
+              New-Item -ItemType Directory -Force $shim | Out-Null
+              (Get-Content -Raw $wchar) -replace '#if !defined\(_M_CEE\)', '#if 0' | Set-Content -NoNewline (Join-Path $shim 'wchar.h')
+              "INCLUDE=$shim;$env:INCLUDE" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            }
           }
       - name: Test & build installer
         shell: pwsh

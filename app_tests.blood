@@ -332,7 +332,8 @@ test "interactive alternate screen cursor mouse selection and primary restoratio
         assert (a.sessions[0].captured.to_str() ?? "") == "\x1bOA\x1b[<0;1;1M\x1b[<0;1;1m"
         a.sessions[0].captured.clear()
         // Plain Ctrl+V passes literal 0x16 through to the alt-screen PTY; Ctrl+Shift+V still pastes.
-        key(mut a,'v',1)
+        let ctrl_mod: u32 = if std.os.target_os() == 1u8 { 8u32 } else { 1u32 }
+        key(mut a,'v',ctrl_mod)
         assert !a.paste_requested
         assert a.sessions[0].captured.len() == 1 && a.sessions[0].captured.byte(0) == 22u8
         a.sessions[0].captured.clear()
