@@ -200,7 +200,11 @@ test "validate_shell accepts valid executables and rejects missing shells or dir
         if missing_path_err is .Some(msg) { assert msg.contains("--shell") && msg.contains("not found") }
         let fake_exe = "$root/fake-shell.exe"
         std.sys.write_text(fake_exe, "stub")?
-        assert validate_shell(fake_exe) == .None
+        if std.os.target_os() == 2u8 {
+            assert validate_shell(fake_exe) == .None
+        } else {
+            assert validate_shell("/bin/sh") == .None
+        }
         let plain_file = "$root/package.blood"
         std.sys.write_text(plain_file, "Package {}")?
         let non_exec_err = validate_shell(plain_file)

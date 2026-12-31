@@ -25,7 +25,8 @@ test "synchronized input encodes independently and ctrl c interrupts without sel
         key(mut a,'i',5)
         redline.session.feed(mut a.sessions[0],"\x1b[?2004h",1)
         paste(mut a,"abc")
-        key(mut a,'c',1)
+        let ctrl_mod: u32 = if std.os.target_os() == 1u8 { 8u32 } else { 1u32 }
+        key(mut a,'c',ctrl_mod)
         assert (a.sessions[0].captured.to_str() ?? "") == "\x1b[200~abc\x1b[201~\x03"
         assert (a.sessions[1].captured.to_str() ?? "") == "abc\x03"
         close(move a)
@@ -145,7 +146,8 @@ test "double click copies immediately and survives release for ctrl c" {
         cfg.terminal.copy_on_select = true
         let a = new(cfg,redline.config.CliArgs {},false,0)
         redline.session.feed(mut a.sessions[0],"hello world",1)
-        key(mut a,'c',1)
+        let ctrl_mod: u32 = if std.os.target_os() == 1u8 { 8u32 } else { 1u32 }
+        key(mut a,'c',ctrl_mod)
         assert (a.sessions[0].captured.to_str() ?? "") == "\x03"
         a.sessions[0].captured.clear()
         mouse(mut a,ui.engine.EV_DOWN,10,46,0,1000000000)
@@ -165,9 +167,10 @@ test "double click copies immediately and survives release for ctrl c" {
 test "host controls and Kitty disambiguation reach the PTY" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
         let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
-        key(mut a,'l',1)
-        key(mut a,'d',1)
-        key(mut a,'r',1)
+        let ctrl_mod: u32 = if std.os.target_os() == 1u8 { 8u32 } else { 1u32 }
+        key(mut a,'l',ctrl_mod)
+        key(mut a,'d',ctrl_mod)
+        key(mut a,'r',ctrl_mod)
         assert a.sessions[0].captured.view_of() == [12u8,4u8,18u8]
         a.sessions[0].captured.clear()
         redline.session.feed(mut a.sessions[0],"\x1b[>1u\x1b[?u",1)
@@ -175,7 +178,7 @@ test "host controls and Kitty disambiguation reach the PTY" {
         assert (a.sessions[0].captured.to_str() ?? "") == "\x1b[?1u"
         a.sessions[0].captured.clear()
         key(mut a,27,0)
-        key(mut a,'i',1)
+        key(mut a,'i',ctrl_mod)
         key(mut a,13,2)
         assert (a.sessions[0].captured.to_str() ?? "") == "\x1b[27u\x1b[105;5u\x1b[13;2u"
         close(move a)
@@ -269,7 +272,7 @@ test "theme override reaches sessions and Find floats in narrow panes" {
 test "twelve tabs share overflow and badge bounds with pointer selection and close" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
         let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
-        a.width = 640.0
+        a.width = 502.0 + win_controls_w()
         for i in 1..12 { key(mut a,'t',3) }
         key(mut a,'=',1)
         for i in 0..12 {
@@ -302,8 +305,9 @@ test "Kitty event releases and report-all printable keys" {
     provide { std.sys.Host, pty.PtySys, std.os.Libc } {
         let a = new(redline.config.RedlineConfig {},redline.config.CliArgs {},false,0)
         redline.session.feed(mut a.sessions[0],"\x1b[>3u",1)
-        key(mut a,'i',1)
-        host(mut a,ui.engine.HostEvent { kind: ui.engine.EV_KEY_UP,a: 'i',b: 0,mods: 1,t_ns: 100000001 },"")
+        let ctrl_mod: u32 = if std.os.target_os() == 1u8 { 8u32 } else { 1u32 }
+        key(mut a,'i',ctrl_mod)
+        host(mut a,ui.engine.HostEvent { kind: ui.engine.EV_KEY_UP,a: 'i',b: 0,mods: ctrl_mod,t_ns: 100000001 },"")
         assert (a.sessions[0].captured.to_str() ?? "") == "\x1b[105;5u\x1b[105;5:3u"
         a.sessions[0].captured.clear()
         redline.session.feed(mut a.sessions[0],"\x1b[>9u",2)
@@ -1051,12 +1055,14 @@ test "sidebar CLI, shortcut, pointer, native controls and middle click work with
         key(mut a,'t',3)
         mouse(mut a,ui.engine.EV_DOWN,80,16,131072,3)
         assert a.layout.tabs.len() == 1 && active(a) == 2
-        mouse(mut a,ui.engine.EV_DOWN,a.width.to_i32()-115,16,0,4)
-        assert a.window_action == .Minimize
-        mouse(mut a,ui.engine.EV_DOWN,a.width.to_i32()-69,16,0,5)
-        assert a.window_action == .ToggleMaximize
-        mouse(mut a,ui.engine.EV_DOWN,a.width.to_i32()-23,16,0,6)
-        assert a.window_action == .Close
+        if std.os.target_os() == 2u8 {
+            mouse(mut a,ui.engine.EV_DOWN,a.width.to_i32()-115,16,0,4)
+            assert a.window_action == .Minimize
+            mouse(mut a,ui.engine.EV_DOWN,a.width.to_i32()-69,16,0,5)
+            assert a.window_action == .ToggleMaximize
+            mouse(mut a,ui.engine.EV_DOWN,a.width.to_i32()-23,16,0,6)
+            assert a.window_action == .Close
+        }
         close(move a)
     }
 }

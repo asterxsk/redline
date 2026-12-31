@@ -59,15 +59,17 @@ pub fn resolve_host_key(code: i32, mods: vt.KeyMods, ctx: KeybindContext) -> Opt
 }
 
 pub fn resolve_key(input: vt.Key, mods: vt.KeyMods, ctx: KeybindContext) -> Option<RedlineAction> {
-    if mods.super_key { return .None }
+    let mac = std.os.target_os() == 1u8
+    if mods.super_key && (!mac || mods.ctrl) { return .None }
+    let primary = if mac { mods.super_key || mods.ctrl } else { mods.ctrl }
     let key = input
     if input is .Char(cp) {
         if cp >= 'A' && cp <= 'Z' { key = .Char(cp + 32u32) }
     }
-    if key == .Escape && ctx.overlay_open && !mods.ctrl && !mods.shift && !mods.alt {
+    if key == .Escape && ctx.overlay_open && !primary && !mods.shift && !mods.alt {
         return .Some(.CloseOverlay)
     }
-    if mods.ctrl && !mods.shift && !mods.alt {
+    if primary && !mods.shift && !mods.alt {
         if key == .Char(',') { return .Some(.OpenSettings) }
         if key is .Char(cp) {
             if cp >= '1' && cp <= '8' { return .Some(.SelectTab((cp - '1').to_u64())) }
@@ -85,7 +87,7 @@ pub fn resolve_key(input: vt.Key, mods: vt.KeyMods, ctx: KeybindContext) -> Opti
         if key == .Up && !ctx.in_alt_screen { return .Some(.SelectBlockAbove) }
         if key == .Down && !ctx.in_alt_screen { return .Some(.SelectBlockBelow) }
     }
-    if mods.ctrl && mods.shift && !mods.alt {
+    if primary && mods.shift && !mods.alt {
         if key == .Char('b') {
             if ctx.has_selected_block { return .Some(.ToggleBookmark) }
             return .Some(.ToggleSidebar)
@@ -115,7 +117,7 @@ pub fn resolve_key(input: vt.Key, mods: vt.KeyMods, ctx: KeybindContext) -> Opti
         if key == .Up && !ctx.in_alt_screen { return .Some(.ScrollBlockTop) }
         if key == .Down && !ctx.in_alt_screen { return .Some(.ScrollBlockBottom) }
     }
-    if mods.ctrl && !mods.shift && mods.alt {
+    if primary && !mods.shift && mods.alt {
         if key == .Char('t') { return .Some(.ReopenClosedSession) }
         if key == .Up { return .Some(.FocusPaneUp) }
         if key == .Down { return .Some(.FocusPaneDown) }
@@ -123,10 +125,10 @@ pub fn resolve_key(input: vt.Key, mods: vt.KeyMods, ctx: KeybindContext) -> Opti
         if key == .Right { return .Some(.FocusPaneRight) }
         if key == .Char('i') { return .Some(.ToggleSyncInputs) }
     }
-    if mods.ctrl && mods.shift && mods.alt {
+    if primary && mods.shift && mods.alt {
         if key == .Char('c') { return .Some(.CopyBlockOutput) }
     }
-    if !mods.ctrl && mods.shift && !mods.alt && !ctx.in_alt_screen {
+    if !primary && mods.shift && !mods.alt && !ctx.in_alt_screen {
         if key == .PageUp { return .Some(.ScrollPageUp) }
         if key == .PageDown { return .Some(.ScrollPageDown) }
         if key == .Home { return .Some(.ScrollToTop) }

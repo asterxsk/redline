@@ -51,9 +51,13 @@ jobs:
           "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           $clang = (Get-Command clang.exe -ErrorAction SilentlyContinue).Source
           if ($clang) { "BLOOD_CC=$clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append }
+          if ($env:VCToolsInstallDir) {
+            "C_INCLUDE_PATH=$(Join-Path $env:VCToolsInstallDir 'include')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
       - name: Test & build installer
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           blood check
           blood lint
           blood test

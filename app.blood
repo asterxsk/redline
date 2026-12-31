@@ -543,40 +543,45 @@ priv fn insert_query(mut state: redline.find.FindState, text: str) {
     redline.find.insert_at_cursor(mut state, text)
 }
 
+priv fn is_primary(mods: vt.KeyMods) -> bool {
+    if std.os.target_os() == 1u8 { mods.super_key || mods.ctrl } else { mods.ctrl }
+}
+
 priv fn find_key(mut s: redline.session.PaneSession, ev: ui.engine.HostEvent, ime: str) {
     let mods = ui.terminal.mods_from_host(ev.mods)
-    if ev.kind == ui.engine.EV_TEXT && ev.b >= 32 && !mods.ctrl && !mods.alt {
+    let primary = is_primary(mods)
+    if ev.kind == ui.engine.EV_TEXT && ev.b >= 32 && !primary && !mods.alt {
         insert_query(mut s.find, std.text.from_scalar(ev.b.to_u32()))
     } else if ev.kind == ui.engine.EV_COMMIT { insert_query(mut s.find, ime) }
     else if ev.kind == ui.engine.EV_KEY {
         let key = ui.terminal.key_from_host(ev.a, mods)
         if key == .Some(.Escape) { s.find.open = false; return }
         if key == .Some(.Left) {
-            if mods.ctrl { redline.find.move_word_left(mut s.find, mods.shift) }
+            if primary { redline.find.move_word_left(mut s.find, mods.shift) }
             else { redline.find.move_left(mut s.find, mods.shift) }
             return
         }
         if key == .Some(.Right) {
-            if mods.ctrl { redline.find.move_word_right(mut s.find, mods.shift) }
+            if primary { redline.find.move_word_right(mut s.find, mods.shift) }
             else { redline.find.move_right(mut s.find, mods.shift) }
             return
         }
         if key == .Some(.Home) { redline.find.move_home(mut s.find, mods.shift); return }
         if key == .Some(.End) { redline.find.move_end(mut s.find, mods.shift); return }
-        if mods.ctrl && !mods.alt && !mods.shift && (ev.a == 'a' || ev.a == 'A') {
+        if primary && !mods.alt && !mods.shift && (ev.a == 'a' || ev.a == 'A') {
             redline.find.select_all(mut s.find)
             return
         }
-        if mods.ctrl && !mods.alt && (ev.a == 'c' || ev.a == 'C') {
+        if primary && !mods.alt && (ev.a == 'c' || ev.a == 'C') {
             let text = redline.find.copy_text(s.find)
             if !text.is_empty() { s.clipboard = .Some(move text) }
             return
         }
-        if mods.ctrl && !mods.alt && !mods.shift && (ev.a == 'z' || ev.a == 'Z') {
+        if primary && !mods.alt && !mods.shift && (ev.a == 'z' || ev.a == 'Z') {
             if redline.find.undo(mut s.find) { find(mut s, 0) }
             return
         }
-        if mods.ctrl && !mods.alt && !mods.shift && (ev.a == 'x' || ev.a == 'X') {
+        if primary && !mods.alt && !mods.shift && (ev.a == 'x' || ev.a == 'X') {
             let text = redline.find.cut_text(mut s.find)
             if !text.is_empty() {
                 s.clipboard = .Some(move text)
@@ -584,23 +589,23 @@ priv fn find_key(mut s: redline.session.PaneSession, ev: ui.engine.HostEvent, im
             }
             return
         }
-        if mods.ctrl && mods.shift && (ev.a == 'f' || ev.a == 'F') {
+        if primary && mods.shift && (ev.a == 'f' || ev.a == 'F') {
             redline.find.select_all(mut s.find)
             return
         }
-        if (key == .Some(.Enter) || key == .Some(.Tab)) && !mods.ctrl && !mods.alt { find(mut s, if mods.shift { -1 } else { 1 }); return }
-        if mods.ctrl && !mods.alt && (ev.a == 'u' || ev.a == 'U') {
+        if (key == .Some(.Enter) || key == .Some(.Tab)) && !primary && !mods.alt { find(mut s, if mods.shift { -1 } else { 1 }); return }
+        if primary && !mods.alt && (ev.a == 'u' || ev.a == 'U') {
             redline.find.clear_query(mut s.find)
-        } else if key == .Some(.Backspace) && mods.ctrl {
+        } else if key == .Some(.Backspace) && primary {
             redline.find.delete_word_left(mut s.find)
         } else if key == .Some(.Backspace) {
             redline.find.backspace(mut s.find)
-        } else if key == .Some(.Delete) && mods.ctrl && !mods.alt && !mods.shift {
+        } else if key == .Some(.Delete) && primary && !mods.alt && !mods.shift {
             redline.find.delete_word_right(mut s.find)
         } else if key == .Some(.Delete) {
             redline.find.delete_forward(mut s.find)
-        } else if mods.alt && !mods.ctrl && !mods.shift && (ev.a == 99 || ev.a == 67) { s.find.case_sensitive = !s.find.case_sensitive }
-        else if mods.alt && !mods.ctrl && !mods.shift && (ev.a == 114 || ev.a == 82) { s.find.use_regex = !s.find.use_regex }
+        } else if mods.alt && !primary && !mods.shift && (ev.a == 99 || ev.a == 67) { s.find.case_sensitive = !s.find.case_sensitive }
+        else if mods.alt && !primary && !mods.shift && (ev.a == 114 || ev.a == 82) { s.find.use_regex = !s.find.use_regex }
         else { return }
     } else { return }
     find(mut s, 0)
@@ -644,7 +649,7 @@ priv fn keyboard(mut a: AppState,ev: ui.engine.HostEvent,ime: str) needs { pty.P
                 }
             }
         }
-        if ev.kind == ui.engine.EV_KEY && fmods.ctrl && !fmods.alt && (ev.a == 'v' || ev.a == 'V') {
+        if ev.kind == ui.engine.EV_KEY && is_primary(fmods) && !fmods.alt && (ev.a == 'v' || ev.a == 'V') {
             a.paste_requested = true
         } else { find_key(mut a.sessions[i],ev,ime) }
         return
@@ -768,14 +773,14 @@ priv fn pointer(mut s: redline.session.PaneSession, ev: ui.engine.HostEvent, x: 
             s.selected_cleared = false
             redline.blocks.clear_selection(mut s.blocks)
             s.rect_sel = .None
-            if mods.ctrl && mods.alt {
+            if is_primary(mods) && mods.alt {
                 s.pane.selection = .None
                 s.pane.term.clear_selection()
                 s.dragging_rect = true
                 s.rect_sel = .Some(redline.selection.RectSelection { anchor_row: abs, anchor_col: col, head_row: abs, head_col: col })
                 return
             }
-            if mods.ctrl {
+            if is_primary(mods) {
                 let uri: Option<str> = if s.pane.term.hyperlink_at(row,col) is .Some(link) { .Some(link.uri.clone()) } else { .None }
                 s.link = redline.selection.detect_clickable_link(viewport_row_text(s,row),s.cwd,col,uri)
                 if s.link is .Some(_) { return }
